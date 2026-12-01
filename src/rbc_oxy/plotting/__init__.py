@@ -1,0 +1,330 @@
+"""Dual-backend plotting engine (Matplotlib & Plotly) for ``rbc-oxy``.
+
+Every public plotting function accepts ``backend="matplotlib"`` (returning
+``(fig, ax)`` for publication-ready static figures) or ``backend="plotly"``
+(returning an interactive ``plotly.graph_objects.Figure``).
+
+Plotting libraries are imported lazily so ``import rbc_oxy`` always works
+even when optional visualization dependencies are not installed.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from rbc_oxy.capillary.kinetics import CapillaryProfileResult
+from rbc_oxy.constants import STANDARD_HILL_N, PhysiologicalState
+from rbc_oxy.plotting._common import (
+    DEFAULT_PALETTE,
+    DEFAULT_PO2_MAX,
+    DEFAULT_PO2_POINTS,
+    ODCCurveData,
+    ODCShiftData,
+    prepare_odc_curve,
+    prepare_odc_curves,
+    prepare_odc_shift,
+    validate_backend,
+)
+from rbc_oxy.plotting.mpl import (
+    plot_capillary_profile_mpl,
+    plot_odc_mpl,
+    plot_odc_shift_mpl,
+    save_publication_figure,
+)
+from rbc_oxy.plotting.plotly import (
+    plot_capillary_profile_plotly,
+    plot_odc_plotly,
+    plot_odc_shift_plotly,
+)
+
+
+def plot_odc(
+    states: PhysiologicalState
+    | Sequence[PhysiologicalState]
+    | Mapping[str, PhysiologicalState]
+    | None = None,
+    *,
+    backend: str = "matplotlib",
+    model: str = "dash",
+    po2_max: float = DEFAULT_PO2_MAX,
+    n_points: int = DEFAULT_PO2_POINTS,
+    as_percent: bool = True,
+    show_p50: bool = True,
+    show_p50_labels: bool = False,
+    show_legend: bool = True,
+    colors: Sequence[str] | None = None,
+    linestyles: Sequence[str] | None = None,
+    linewidth: float = 2.0,
+    title: str | None = None,
+    grid: bool | None = None,
+    ax: Any | None = None,
+    figsize: tuple[float, float] = (7.0, 4.3),
+    p50: float | Sequence[float] | None = None,
+    n: float = STANDARD_HILL_N,
+    dynamic_n: bool = False,
+    **model_kwargs: Any,
+) -> Any:
+    """Plot one or more oxygen-hemoglobin dissociation curves (ODCs).
+
+    Parameters
+    ----------
+    states : PhysiologicalState, Sequence, Mapping, or None, optional
+        One or more physiological states to plot. Passing a ``dict`` (e.g.,
+        ``{"Rest": rest_state, "Exercise": ex_state}``) uses keys as legend
+        labels. Defaults to :data:`STANDARD_STATE`.
+    backend : {"matplotlib", "plotly"}, default "matplotlib"
+        Visualization backend.
+    model : {"dash", "hill"}, default "dash"
+        Dissociation model.
+    po2_max : float, default 100.0
+        Upper limit of :math:`P_{\\text{O}_2}` axis in ``mmHg``.
+    n_points : int, default 201
+        Number of curve evaluation points.
+    as_percent : bool, default True
+        Plot :math:`S_{\\text{O}_2}` as percentage (0–100%) if ``True``, or
+        fraction (0–1) if ``False``.
+    show_p50 : bool, default True
+        Draw dashed vertical reference lines at each curve's :math:`P_{50}`.
+    show_p50_labels : bool, default False
+        Annotate each vertical :math:`P_{50}` line with its numeric value.
+    show_legend : bool, default True
+        Display legend.
+    colors : Sequence[str], optional
+        Custom color cycle (defaults to black/red publication palette).
+    linestyles : Sequence[str], optional
+        Custom line style cycle (e.g., ``("solid", "dashed")``).
+    linewidth : float, default 2.0
+        Curve line width in points.
+    title : str, optional
+        Optional plot title.
+    grid : bool, optional
+        Show background gridlines (defaults to ``False`` for Matplotlib
+        publication styling, ``True`` for Plotly).
+    ax : matplotlib.axes.Axes, optional
+        Existing Matplotlib axes to draw onto (ignored for Plotly).
+    figsize : tuple[float, float], default (7.0, 4.3)
+        Figure size in inches for Matplotlib (ignored for Plotly).
+    p50 : float or Sequence[float], optional
+        :math:`P_{50}` value(s) in ``mmHg`` when ``model="hill"``.
+    n : float, default 2.7
+        Hill cooperativity coefficient when ``model="hill"``.
+    dynamic_n : bool, default False
+        Use variable Hill coefficient when ``model="hill"``.
+    **model_kwargs
+        Additional keyword arguments passed to the Dash equilibrium solver.
+
+    Returns
+    -------
+    tuple[Figure, Axes] or plotly.graph_objects.Figure
+        ``(fig, ax)`` when ``backend="matplotlib"``; ``go.Figure`` when
+        ``backend="plotly"``.
+    """
+    backend_norm = validate_backend(backend)
+    curves = prepare_odc_curves(
+        states,
+        model=model,
+        po2_max=po2_max,
+        n_points=n_points,
+        as_percent=as_percent,
+        colors=colors,
+        linestyles=linestyles,
+        linewidth=linewidth,
+        p50=p50,
+        n=n,
+        dynamic_n=dynamic_n,
+        **model_kwargs,
+    )
+
+    if backend_norm == "matplotlib":
+        return plot_odc_mpl(
+            curves,
+            ax=ax,
+            figsize=figsize,
+            show_p50=show_p50,
+            show_p50_labels=show_p50_labels,
+            show_legend=show_legend,
+            as_percent=as_percent,
+            po2_max=po2_max,
+            title=title,
+            grid=False if grid is None else grid,
+        )
+
+    return plot_odc_plotly(
+        curves,
+        show_p50=show_p50,
+        show_p50_labels=show_p50_labels,
+        show_legend=show_legend,
+        as_percent=as_percent,
+        po2_max=po2_max,
+        title=title,
+        grid=True if grid is None else grid,
+    )
+
+
+def plot_odc_shift(
+    baseline: PhysiologicalState | None = None,
+    shifted: PhysiologicalState | None = None,
+    *,
+    backend: str = "matplotlib",
+    model: str = "dash",
+    po2_max: float = DEFAULT_PO2_MAX,
+    n_points: int = DEFAULT_PO2_POINTS,
+    as_percent: bool = True,
+    baseline_label: str = "Baseline",
+    shifted_label: str = "Shifted",
+    baseline_color: str = DEFAULT_PALETTE[0],
+    shifted_color: str = DEFAULT_PALETTE[1],
+    baseline_linestyle: str = "solid",
+    shifted_linestyle: str = "solid",
+    linewidth: float = 2.0,
+    show_p50: bool = True,
+    show_arrow: bool = True,
+    show_delta_p50: bool = True,
+    show_legend: bool = True,
+    arrow_y: float | None = None,
+    title: str | None = None,
+    grid: bool | None = None,
+    ax: Any | None = None,
+    figsize: tuple[float, float] = (7.0, 4.3),
+    p50_baseline: float | None = None,
+    p50_shifted: float | None = None,
+    n: float = STANDARD_HILL_N,
+    dynamic_n: bool = False,
+    **model_kwargs: Any,
+) -> Any:
+    """Plot a baseline vs. shifted ODC with :math:`P_{50}` shift arrow.
+
+    Mirrors ``plot_hill()`` and the ODC comparison panels in
+    Chatzinikolaou et al. (2024).
+
+    Returns
+    -------
+    tuple[Figure, Axes] or plotly.graph_objects.Figure
+        ``(fig, ax)`` when ``backend="matplotlib"``; ``go.Figure`` when
+        ``backend="plotly"``.
+    """
+    backend_norm = validate_backend(backend)
+    shift_data = prepare_odc_shift(
+        baseline=baseline,
+        shifted=shifted,
+        model=model,
+        po2_max=po2_max,
+        n_points=n_points,
+        as_percent=as_percent,
+        baseline_label=baseline_label,
+        shifted_label=shifted_label,
+        baseline_color=baseline_color,
+        shifted_color=shifted_color,
+        baseline_linestyle=baseline_linestyle,
+        shifted_linestyle=shifted_linestyle,
+        linewidth=linewidth,
+        arrow_y=arrow_y,
+        p50_baseline=p50_baseline,
+        p50_shifted=p50_shifted,
+        n=n,
+        dynamic_n=dynamic_n,
+        **model_kwargs,
+    )
+
+    if backend_norm == "matplotlib":
+        return plot_odc_shift_mpl(
+            shift_data,
+            ax=ax,
+            figsize=figsize,
+            show_p50=show_p50,
+            show_arrow=show_arrow,
+            show_delta_p50=show_delta_p50,
+            show_legend=show_legend,
+            as_percent=as_percent,
+            po2_max=po2_max,
+            title=title,
+            grid=False if grid is None else grid,
+        )
+
+    return plot_odc_shift_plotly(
+        shift_data,
+        show_p50=show_p50,
+        show_arrow=show_arrow,
+        show_delta_p50=show_delta_p50,
+        show_legend=show_legend,
+        as_percent=as_percent,
+        po2_max=po2_max,
+        title=title,
+        grid=True if grid is None else grid,
+    )
+
+
+def plot_capillary_profile(
+    profile: CapillaryProfileResult,
+    *,
+    backend: str = "matplotlib",
+    as_percent: bool = True,
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool | None = None,
+    ax: Any | None = None,
+    figsize: tuple[float, float] = (7.5, 4.5),
+) -> Any:
+    """Plot capillary :math:`P_{\\text{O}_2}` and :math:`S_{\\text{O}_2}`
+    offloading profiles along normalized capillary position.
+
+    Parameters
+    ----------
+    profile : CapillaryProfileResult
+        Result returned by :func:`rbc_oxy.simulate_capillary_offloading`.
+    backend : {"matplotlib", "plotly"}, default "matplotlib"
+        Visualization backend.
+    as_percent : bool, default True
+        Display :math:`S_{\\text{O}_2}` in ``%`` (0–100) if ``True``, or
+        fraction ``[0, 1]`` if ``False``.
+    show_legend : bool, default True
+        Display legend.
+    title : str, optional
+        Optional figure title.
+    grid : bool, optional
+        Show gridlines (default ``False`` for Matplotlib, ``True`` for Plotly).
+    ax : matplotlib.axes.Axes, optional
+        Existing Matplotlib axes to draw onto (ignored for Plotly).
+    figsize : tuple[float, float], default (7.5, 4.5)
+        Figure size in inches for Matplotlib.
+
+    Returns
+    -------
+    tuple[Figure, Axes] or plotly.graph_objects.Figure
+        ``(fig, ax)`` when ``backend="matplotlib"``; ``go.Figure`` when
+        ``backend="plotly"``.
+    """
+    backend_norm = validate_backend(backend)
+    if backend_norm == "matplotlib":
+        return plot_capillary_profile_mpl(
+            profile,
+            ax=ax,
+            figsize=figsize,
+            as_percent=as_percent,
+            show_legend=show_legend,
+            title=title,
+            grid=False if grid is None else grid,
+        )
+
+    return plot_capillary_profile_plotly(
+        profile,
+        as_percent=as_percent,
+        show_legend=show_legend,
+        title=title,
+        grid=True if grid is None else grid,
+    )
+
+
+__all__ = [
+    "DEFAULT_PALETTE",
+    "ODCCurveData",
+    "ODCShiftData",
+    "prepare_odc_curve",
+    "prepare_odc_curves",
+    "prepare_odc_shift",
+    "plot_odc",
+    "plot_odc_shift",
+    "plot_capillary_profile",
+    "save_publication_figure",
+]

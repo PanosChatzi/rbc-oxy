@@ -1,0 +1,242 @@
+"""Tests for the dual-backend plotting module (Matplotlib & Plotly)."""
+
+from __future__ import annotations
+
+import builtins
+import subprocess
+import sys
+from pathlib import Path
+
+import matplotlib
+import numpy as np
+import pytest
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+import plotly.graph_objects as go
+
+import rbc_oxy
+from rbc_oxy.constants import STANDARD_STATE, PhysiologicalState
+from rbc_oxy.plotting import (
+    ODCCurveData,
+    ODCShiftData,
+    plot_capillary_profile,
+    plot_odc,
+    plot_odc_shift,
+    prepare_odc_curve,
+    prepare_odc_curves,
+    prepare_odc_shift,
+    save_publication_figure,
+)
+
+
+class TestPlottingDataPrep:
+    def test_prepare_odc_curve_dash_default(self) -> None:
+        curve = prepare_odc_curve()
+        assert isinstance(curve, ODCCurveData)
+        assert curve.po2.shape == (201,)
+        assert curve.so2.shape == (201,)
+        assert curve.po2[0] == 0.0
+        assert curve.po2[-1] == 100.0
+        assert np.isclose(curve.so2[0], 0.0, atol=1e-9)
+        assert 95.0 < curve.so2[-1] < 99.0
+        assert 25.0 < curve.p50 < 28.0
+
+    def test_prepare_odc_curve_fraction_and_hill(self) -> None:
+        curve = prepare_odc_curve(
+            model="hill",
+            p50=30.0,
+            n=2.7,
+            as_percent=False,
+            po2_max=120.0,
+            n_points=121,
+        )
+        assert curve.p50 == pytest.approx(30.0)
+        assert curve.so2.max() <= 1.0
+        # At PO2 = 30.0 mmHg (index 30), SO2 must be exactly 0.5
+        assert curve.so2[30] == pytest.approx(0.5, rel=1e-12)
+
+    def test_prepare_odc_curves_mapping(self) -> None:
+        exercise = PhysiologicalState(
+            ph_plasma=7.25, pco2=48.0, bpg_mm=5.2, temp_c=38.5
+        )
+        curves = prepare_odc_curves({"Rest": STANDARD_STATE, "Exercise": exercise})
+        assert len(curves) == 2
+        assert curves[0].label == "Rest"
+        assert curves[1].label == "Exercise"
+        assert curves[1].p50 > curves[0].p50
+
+    def test_prepare_odc_shift_dash_and_hill(self) -> None:
+        exercise = PhysiologicalState(
+            ph_plasma=7.20, pco2=50.0, bpg_mm=5.5, temp_c=39.0
+        )
+        shift = prepare_odc_shift(STANDARD_STATE, exercise)
+        assert isinstance(shift, ODCShiftData)
+        assert shift.delta_p50 > 5.0
+        assert shift.arrow_y == pytest.approx(85.0)
+
+        hill_shift = prepare_odc_shift(
+            model="hill",
+            p50_baseline=26.8,
+            p50_shifted=32.0,
+            as_percent=False,
+        )
+        assert hill_shift.delta_p50 == pytest.approx(5.2)
+        assert hill_shift.arrow_y == pytest.approx(0.85)
+
+    def test_invalid_inputs_raise_value_error(self) -> None:
+        with pytest.raises(ValueError, match="Unsupported plotting backend"):
+            plot_odc(backend="bokeh")
+        with pytest.raises(ValueError, match="Unsupported dissociation model"):
+            prepare_odc_curve(model="adair")
+        with pytest.raises(ValueError, match="po2_max"):
+            prepare_odc_curve(po2_max=0.0)
+        with pytest.raises(ValueError, match="n_points"):
+            prepare_odc_curve(n_points=1)
+        with pytest.raises(ValueError, match="at least one entry"):
+            prepare_odc_curves({})
+        with pytest.raises(ValueError, match="shifted PhysiologicalState"):
+            prepare_odc_shift(STANDARD_STATE, None)
+        with pytest.raises(ValueError, match="p50_shifted"):
+            prepare_odc_shift(model="hill", p50_baseline=26.8)
+        with pytest.raises(TypeError, match="CapillaryProfileResult"):
+            plot_capillary_profile("not-a-profile")  # type: ignore[arg-type]
+
+
+class TestMatplotlibBackend:
+    def test_plot_odc_single_and_multi(self) -> None:
+        exercise = PhysiologicalState(ph_plasma=7.25, temp_c=38.5)
+        fig, ax = plot_odc(
+            {"Control": STANDARD_STATE, "Exercise": exercise},
+            backend="matplotlib",
+            show_p50=True,
+            show_p50_labels=True,
+            title="Oxygen-Hemoglobin Dissociation",
+        )
+        assert fig is not None
+        assert ax.get_xlim() == (0.0, 100.0)
+        assert ax.get_ylim() == (0.0, 100.0)
+        assert not ax.spines["top"].get_visible()
+        assert not ax.spines["right"].get_visible()
+        # 2 ODC curves + 2 vertical P50 lines
+        assert len(ax.lines) == 4
+        plt.close(fig)
+
+    def test_plot_odc_shift_and_export(self, tmp_path: Path) -> None:
+        acidosis = PhysiologicalState(ph_plasma=7.20, pco2=50.0, temp_c=38.5)
+        fig, ax = plot_odc_shift(
+            STANDARD_STATE,
+            acidosis,
+            backend="matplotlib",
+            baseline_label="Pre-exercise",
+            shifted_label="Post-exercise",
+            shifted_linestyle="dashed",
+            title="Bohr + Temperature Shift",
+        )
+        assert len(ax.lines) == 4
+        out_svg = save_publication_figure(fig, tmp_path / "odc_shift.svg")
+        assert out_svg.exists()
+        assert out_svg.stat().st_size > 0
+        plt.close(fig)
+
+    def test_plot_odc_on_existing_axes_fraction(self) -> None:
+        fig_ext, axes = plt.subplots(1, 2, figsize=(10, 4))
+        fig_ret, ax_ret = plot_odc(
+            model="hill",
+            p50=[24.0, 26.8, 32.0],
+            as_percent=False,
+            ax=axes[0],
+        )
+        assert fig_ret is fig_ext
+        assert ax_ret is axes[0]
+        assert ax_ret.get_ylim() == (0.0, 1.0)
+        plt.close(fig_ext)
+
+    def test_plot_capillary_profile_mpl(self) -> None:
+        profile = rbc_oxy.simulate_capillary_offloading(
+            po2_arterial=95.0,
+            po2_tissue=20.0,
+            transit_time_s=0.75,
+        )
+        fig, ax = plot_capillary_profile(
+            profile,
+            backend="matplotlib",
+            title="Capillary Offloading",
+        )
+        assert len(fig.axes) == 2
+        assert ax.get_xlim() == (0.0, 1.0)
+        plt.close(fig)
+
+
+class TestPlotlyBackend:
+    def test_plot_odc_plotly(self) -> None:
+        exercise = PhysiologicalState(ph_plasma=7.25, temp_c=38.5)
+        fig = plot_odc(
+            {"Rest": STANDARD_STATE, "Exercise": exercise},
+            backend="plotly",
+            show_p50=True,
+            title="Interactive ODC",
+        )
+        assert isinstance(fig, go.Figure)
+        assert len(fig.data) == 2
+        assert fig.layout.title.text == "Interactive ODC"
+        assert len(fig.layout.shapes) == 2  # Two P50 vlines
+
+    def test_plot_odc_shift_plotly(self) -> None:
+        fig = plot_odc_shift(
+            model="hill",
+            p50_baseline=26.8,
+            p50_shifted=32.0,
+            backend="plotly",
+            title="Hill Rightward Shift",
+        )
+        assert isinstance(fig, go.Figure)
+        assert len(fig.data) == 2
+        # Shift arrow + delta P50 text annotation
+        assert len(fig.layout.annotations) == 2
+
+    def test_plot_capillary_profile_plotly(self) -> None:
+        profile = rbc_oxy.simulate_capillary_offloading(
+            po2_arterial=95.0,
+            po2_tissue=20.0,
+            transit_time_s=0.75,
+        )
+        fig = plot_capillary_profile(
+            profile,
+            backend="plotly",
+            title="Interactive Capillary Profile",
+        )
+        assert isinstance(fig, go.Figure)
+        assert len(fig.data) == 2
+        assert fig.layout.yaxis2.side == "right"
+
+
+class TestOptionalDependencyIsolation:
+    def test_core_import_does_not_eagerly_import_plotting_libs(self) -> None:
+        code = (
+            "import sys, rbc_oxy; "
+            "assert 'matplotlib' not in sys.modules; "
+            "assert 'plotly' not in sys.modules"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
+    def test_missing_matplotlib_raises_helpful_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real_import = builtins.__import__
+
+        def fake_import(name: str, *args: object, **kwargs: object) -> object:
+            if name.startswith("matplotlib"):
+                raise ImportError("simulated missing matplotlib")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", fake_import)
+        with pytest.raises(ImportError, match=r'rbc-oxy\[plot\]'):
+            plot_odc(backend="matplotlib")
