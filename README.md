@@ -1,5 +1,11 @@
 # rbc-oxy
 
+[![CI](https://github.com/PanosChatzi/rbc-oxy/actions/workflows/ci.yml/badge.svg)](https://github.com/PanosChatzi/rbc-oxy/actions/workflows/ci.yml)
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://rbc-oxygen-metabolism.streamlit.app/)
+[![Release](https://img.shields.io/github/v/release/PanosChatzi/rbc-oxy)](https://github.com/PanosChatzi/rbc-oxy/releases/tag/v0.1.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
+
 Python package for modeling and simulating **erythrocyte oxygen metabolism**, hemoglobin-oxygen dissociation curves (ODC), blood oxygen transport capacity, and microvascular capillary offloading kinetics.
 
 Companion Python implementation to the R package [`PanosChatzi/erythrocyte-oxygen-metabolism`](https://github.com/PanosChatzi/erythrocyte-oxygen-metabolism) (`rbcOxy`) and the review paper:
@@ -68,6 +74,10 @@ profile = rbc.simulate_capillary_offloading(po2_arterial=95.0, po2_tissue=20.0, 
 See [notebooks/quickstart.ipynb](notebooks/quickstart.ipynb) for a complete runnable tutorial.
 
 ## Interactive Explorer (Streamlit)
+
+Try the live web app directly in your browser: **[rbc-oxygen-metabolism.streamlit.app](https://rbc-oxygen-metabolism.streamlit.app/)**
+
+Or run it locally:
 
 ```bash
 streamlit run src/rbc_oxy/app/streamlit_app.py
