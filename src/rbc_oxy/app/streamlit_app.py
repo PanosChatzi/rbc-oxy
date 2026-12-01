@@ -228,7 +228,7 @@ def main() -> None:
     st.set_page_config(
         page_title="rbc-oxy | Erythrocyte Oxygen Metabolism",
         page_icon="🩸",
-        layout="centered",
+        layout="wide",
     )
 
     st.title("rbc-oxy: Erythrocyte Oxygen Metabolism Explorer")
@@ -337,23 +337,29 @@ def main() -> None:
             hill_p50=hill_p50,
             hill_n=hill_n,
         )
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric(
-            "Apparent P50",
-            f"{odc_res['p50_cur']:.2f} mmHg",
-            f"{odc_res['delta_p50']:+.2f} mmHg",
-        )
-        c2.metric("Intracellular pH (RBC)", f"{odc_res['ph_rbc']:.3f}")
-        c3.metric("Arterial SO2 (100 mmHg)", f"{odc_res['so2_art']:.1f}%")
-        c4.metric("Venous SO2 (40 mmHg)", f"{odc_res['so2_ven']:.1f}%")
+        odc_res["fig_plotly"].update_layout(height=500)
 
-        st.plotly_chart(odc_res["fig_plotly"], use_container_width=True)
-        st.download_button(
-            label="Download Publication Figure (SVG, 320 DPI)",
-            data=odc_res["svg_bytes"],
-            file_name="rbc_oxy_odc_shift.svg",
-            mime="image/svg+xml",
-        )
+        col_chart, col_metrics = st.columns([2, 1], gap="large")
+        with col_chart:
+            st.plotly_chart(odc_res["fig_plotly"], use_container_width=True)
+        with col_metrics:
+            st.subheader("Key Metrics")
+            st.metric(
+                "Apparent P50",
+                f"{odc_res['p50_cur']:.2f} mmHg",
+                f"{odc_res['delta_p50']:+.2f} mmHg vs. std",
+            )
+            st.metric("Intracellular pH (RBC)", f"{odc_res['ph_rbc']:.3f}")
+            st.metric("Arterial SO2 (100 mmHg)", f"{odc_res['so2_art']:.1f}%")
+            st.metric("Venous SO2 (40 mmHg)", f"{odc_res['so2_ven']:.1f}%")
+            st.divider()
+            st.download_button(
+                label="Download Publication Figure (SVG, 320 DPI)",
+                data=odc_res["svg_bytes"],
+                file_name="rbc_oxy_odc_shift.svg",
+                mime="image/svg+xml",
+                use_container_width=True,
+            )
 
     with tab_transport:
         col_a, col_v = st.columns(2)
@@ -423,13 +429,17 @@ def main() -> None:
             hill_p50=hill_p50,
             hill_n=hill_n,
         )
+        cap_res["fig_cap"].update_layout(height=480)
         profile = cap_res["profile"]
-        p1, p2, p3 = st.columns(3)
-        p1.metric("End-Capillary PO2", f"{profile.po2_mmhg[-1]:.2f} mmHg")
-        p2.metric("O2 Unloaded", f"{profile.o2_unloaded_ml_dl:.2f} mL/dL")
-        p3.metric("Capillary Extraction", f"{profile.extraction_ratio * 100:.1f}%")
 
-        st.plotly_chart(cap_res["fig_cap"], use_container_width=True)
+        col_cap_chart, col_cap_metrics = st.columns([2, 1], gap="large")
+        with col_cap_chart:
+            st.plotly_chart(cap_res["fig_cap"], use_container_width=True)
+        with col_cap_metrics:
+            st.subheader("Offloading Summary")
+            st.metric("End-Capillary PO2", f"{profile.po2_mmhg[-1]:.2f} mmHg")
+            st.metric("O2 Unloaded", f"{profile.o2_unloaded_ml_dl:.2f} mL/dL")
+            st.metric("Capillary Extraction", f"{profile.extraction_ratio * 100:.1f}%")
 
 
 if __name__ == "__main__":
