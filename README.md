@@ -66,9 +66,12 @@ fig, ax = rbc.plot_odc_shift(
 rbc.save_publication_figure(fig, "odc_shift.svg", dpi=320)
 
 # 3. Blood oxygen content & capillary offloading
-cao2 = rbc.blood_oxygen_content_dash(100.0, state=STANDARD_STATE)
-do2 = rbc.oxygen_delivery(cardiac_output_l_min=5.0, cao2=cao2)
-profile = rbc.simulate_capillary_offloading(po2_arterial=95.0, po2_tissue=20.0, transit_time_s=0.75)
+so2_art = rbc.so2_dash(100.0, state=STANDARD_STATE)
+cao2 = rbc.blood_oxygen_content_dash(100.0, so2_art, state=STANDARD_STATE)
+do2 = rbc.oxygen_delivery(cardiac_output_l_min=5.0, cao2_ml_dl=cao2)
+profile = rbc.simulate_capillary_offloading(
+    po2_arterial=95.0, po2_tissue=20.0, transit_time_s=0.75
+)
 ```
 
 See [notebooks/quickstart.ipynb](notebooks/quickstart.ipynb) for a complete runnable tutorial.
