@@ -228,7 +228,7 @@ def main() -> None:
     st.set_page_config(
         page_title="rbc-oxy | Erythrocyte Oxygen Metabolism",
         page_icon="🩸",
-        layout="wide",
+        layout="centered",
     )
 
     st.title("rbc-oxy: Erythrocyte Oxygen Metabolism Explorer")
@@ -239,7 +239,11 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Physiological Controls")
-        preset_name = st.selectbox("Preset Scenario", list(PRESETS.keys()))
+        preset_name = st.selectbox(
+            "Preset Scenario",
+            list(PRESETS.keys()),
+            filter_mode=None,
+        )
         preset = PRESETS[preset_name]
 
         model_choice: ModelName = st.radio(
