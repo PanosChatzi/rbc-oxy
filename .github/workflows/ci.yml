@@ -12,30 +12,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install uv
+      - name: Install uv and Python ${{ matrix.python-version }}
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install package with optional dependencies
-        run: uv pip install --system -e ".[plot,app,dev]"
+      - name: Create virtual environment and install dependencies
+        run: |
+          uv venv --python ${{ matrix.python-version }}
+          uv pip install -e ".[plot,app,dev]"
 
       - name: Run Ruff linter
-        run: ruff check src tests
+        run: uv run ruff check src tests
 
       - name: Run pytest suite
-        run: pytest -v
+        run: uv run pytest -v
 
   build:
     runs-on: ubuntu-latest
