@@ -1,0 +1,46 @@
+cff-version: 1.2.0
+title: "rbc-oxy: Mathematical modeling of erythrocyte oxygen metabolism in Python"
+message: "If you use this software, please cite both the package and the accompanying Acta Physiologica review paper."
+type: software
+authors:
+  - family-names: "Chatzinikolaou"
+    given-names: "Panagiotis N."
+repository-code: "https://github.com/PanosChatzi/rbc-oxy"
+url: "https://github.com/PanosChatzi/rbc-oxy"
+license: MIT
+version: "0.1.0"
+date-released: "2026-12-01"
+keywords:
+  - erythrocyte
+  - red-blood-cell
+  - hemoglobin
+  - oxygen-dissociation
+  - hill-equation
+  - dash-bassingthwaighte
+  - physiology
+preferred-citation:
+  type: article
+  title: "Erythrocyte metabolism"
+  journal: "Acta Physiologica"
+  volume: 240
+  issue: 3
+  pages: "e14081"
+  year: 2024
+  doi: "10.1111/apha.14081"
+  authors:
+    - family-names: "Chatzinikolaou"
+      given-names: "Panagiotis N."
+    - family-names: "Margaritelis"
+      given-names: "Nikos V."
+    - family-names: "Paschalis"
+      given-names: "Vassilis"
+    - family-names: "Theodorou"
+      given-names: "Anastasios A."
+    - family-names: "Vrabas"
+      given-names: "Ioannis S."
+    - family-names: "Kyparos"
+      given-names: "Antonis"
+    - family-names: "D'Alessandro"
+      given-names: "Angelo"
+    - family-names: "Nikolaidis"
+      given-names: "Michalis G."

@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Mathematical models and simulations of erythrocyte oxygen metabolism, hemoglobin-oxygen dissociation, oxygen transport capacity, and capillary transit."
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.9"
 authors = [
     { name = "Panagiotis N. Chatzinikolaou" },
