@@ -206,9 +206,8 @@ class TestRParityTransport:
                 err_msg=f"Dash O2 mismatch for scenario={row['scenario']}",
             )
 
-            # R compute_oxygen_delivery multiplies CO (L/min) * O2 (mL/dL)
-            # without the x10 dL/L conversion factor
-            actual_do2 = rbc.oxygen_delivery(co, actual_dash) / 10.0
+            # Exact 1-to-1 parity with R compute_oxygen_delivery() in mL O2 / min
+            actual_do2 = rbc.oxygen_delivery(co, actual_dash)
             np.testing.assert_allclose(
                 actual_do2,
                 float(row["delivery_r"]),

@@ -109,13 +109,13 @@ Ideas saved for future planning sessions:
 
 ---
 
-## Follow-Up Notes: Companion R Repositories
+## Follow-Up Notes: Companion R Repositories (Milestone A — Completed)
 
-Items discovered during Python port & R parity validation to fix/review in the original R repositories:
+All items discovered during Python port & R parity validation have been resolved and pushed in both companion R repositories, and `rbc-oxy` golden fixtures + parity tests have been re-synced:
 
-1. **`PanosChatzi/erythrocyte_study_statistical_analyses`** (`quantitative_analysis/p50_analysis.R`, lines 34–71):
-   - **Fix 1 (`dpg_s` vs. `dpg_rbc`)**: All 6 `model_p50()` calls pass participant 2,3-BPG values into `dpg_s = p50_data$bpg_...` instead of `dpg_rbc = p50_data$bpg_...`. Because `dpg_rbc` stays at the default `4.65e-3`, `(dpg_rbc - dpg_s)` flips sign, reversing the 2,3-BPG effect on $P_{50}$ (which flips the `exp_post - con_post` mean contrast from `-0.254` to `+0.509 mmHg`).
-   - **Fix 2 (`is_blood_ph = FALSE` on plasma-scale pH)**: The same calls pass `pH_*` values (~7.43 at rest) with `is_blood_ph = FALSE`, skipping plasma-to-erythrocyte conversion (`rbc_ph()`) and comparing against intracellular reference `pH_s = 7.24`. Verify whether `pH_*` in `p50_data.csv` is extracellular blood/plasma pH; if so, switch to `is_blood_ph = TRUE` (otherwise resting $P_{50}$ shifts down by ~3.6–4.0 mmHg, from ~26.4 to ~22.4 mmHg).
-2. **`PanosChatzi/erythrocyte-oxygen-metabolism`** (`man/compute_oxygen_dash.Rd` & `R/oxygen_transport.R`):
-   - **Docstring unit mismatch**: `man/compute_oxygen_dash.Rd` `\value{}` states `M (mol/L)`, whereas `compute_oxygen_dash()` multiplies by `22.256 * 100` and actually returns `mL O2 / 100 mL blood` (`mL O2 / dL blood`).
-   - **Unit scaling in `compute_oxygen_delivery()`**: `compute_oxygen_delivery(co, total.oxygen)` multiplies `co * total.oxygen` directly without a `× 10` dL/L factor when `co` is in `L/min` and `total.oxygen` is in `mL O2 / dL`.
+1. **`PanosChatzi/erythrocyte_study_statistical_analyses`** (`quantitative_analysis/p50_analysis.R`, commit `721915d`):
+   - [x] **Fix 1 (`dpg_s` vs. `dpg_rbc`)**: Updated all 6 `model_p50()` calls from `dpg_s =` to `dpg_rbc =` (fixing the July 2025 refactor regression in `432684e`; confirmed saved `p50_statistics.RData` and the published *Sports Medicine* manuscript already used the correct values).
+   - [x] **Fix 2 (`is_blood_ph = TRUE`)**: Switched all 6 calls to `is_blood_ph = TRUE` (confirmed whole-blood/plasma pH measurement in Section 2.7 of the paper) and fixed `quantitative_results` save paths on lines 92 & 184.
+2. **`PanosChatzi/erythrocyte-oxygen-metabolism`** (`man/compute_oxygen_dash.Rd`, `R/oxygen_transport.R`, `NAMESPACE`, commit `18a1b22`):
+   - [x] **Docstring unit mismatch**: Updated `man/compute_oxygen_dash.Rd` `\value{}` from `M (mol/L)` to `mL O2 / 100 mL blood` (`mL O2 / dL blood`), and fixed the `g/L` comment on `compute_oxygen_capacity_2()`.
+   - [x] **Unit scaling & export in `compute_oxygen_delivery()`**: Added the `× 10` dL/L conversion factor (`mL O2 / min`), exported in `NAMESPACE`, added `man/compute_oxygen_delivery.Rd` + `testthat` tests, regenerated `tests/fixtures/r_golden_transport.csv`, and verified exact 1-to-1 parity in `tests/test_r_parity.py`.

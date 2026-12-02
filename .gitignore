@@ -24,9 +24,10 @@ htmlcov/
 # Jupyter
 .ipynb_checkpoints/
 
-# Local R reference clones & source papers (not part of Python repo)
+# Local R reference clones, source papers & literature skill logs (not part of Python repo)
 .references/
 sources/
+.licenses/
 
 # IDE / OS
 .vscode/
