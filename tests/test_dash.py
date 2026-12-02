@@ -207,3 +207,34 @@ class TestDashSolvers:
             rbc.po2_dash(1.0)
         with pytest.raises(ValueError):
             rbc.po2_dash(100.0, is_percent=True)
+
+        # Reference parameter & solver tolerance validation
+        with pytest.raises(ValueError):
+            rbc.p50_dash(ph_s=4.0)
+        with pytest.raises(ValueError):
+            rbc.p50_dash(pco2_s=-1.0)
+        with pytest.raises(ValueError):
+            rbc.p50_dash(temp_s=0.0)
+        with pytest.raises(ValueError):
+            rbc.po2_dash(0.5, rtol=0.0)
+        with pytest.raises(ValueError):
+            rbc.po2_dash(0.5, xtol=-1e-9)
+
+        # Non-finite (NaN / inf) rejection across Dash functions
+        for bad in (float("nan"), float("inf")):
+            with pytest.raises(ValueError):
+                rbc.rbc_ph(bad)
+            with pytest.raises(ValueError):
+                rbc.hill_n_dash(bad)
+            with pytest.raises(ValueError):
+                rbc.free_o2_dash(bad)
+            with pytest.raises(ValueError):
+                rbc.free_co2_dash(bad)
+            with pytest.raises(ValueError):
+                rbc.p50_dash(pco2=bad)
+            with pytest.raises(ValueError):
+                rbc.so2_dash(bad)
+            with pytest.raises(ValueError):
+                rbc.po2_dash(bad)
+            with pytest.raises(ValueError):
+                rbc.po2_dash(0.5, rtol=bad)

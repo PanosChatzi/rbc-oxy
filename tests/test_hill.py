@@ -118,6 +118,18 @@ class TestHillModel(unittest.TestCase):
         with self.assertRaises(ValueError):
             rbc.hill_coefficient([20.0, 60.0], [0.8, 0.2])
 
+        for bad in (float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                rbc.so2_hill(bad)
+            with self.assertRaises(ValueError):
+                rbc.so2_hill(40.0, p50=bad)
+            with self.assertRaises(ValueError):
+                rbc.po2_hill(bad)
+            with self.assertRaises(ValueError):
+                rbc.p50_hill(bad, 0.5)
+            with self.assertRaises(ValueError):
+                rbc.hill_coefficient([20.0, bad], [0.3, 0.7])
+
 
 if __name__ == "__main__":
     unittest.main()

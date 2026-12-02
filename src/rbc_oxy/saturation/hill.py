@@ -72,18 +72,20 @@ def so2_hill(
     po2_arr, po2_scalar = _as_float_array(po2)
     p50_arr, p50_scalar = _as_float_array(p50)
 
-    if np.any(po2_arr < 0):
-        raise ValueError("po2 must be non-negative (>= 0 mmHg).")
-    if np.any(p50_arr <= 0):
-        raise ValueError("p50 must be strictly positive (> 0 mmHg).")
+    if not np.all(np.isfinite(po2_arr) & (po2_arr >= 0)):
+        raise ValueError("po2 must be finite and non-negative (>= 0 mmHg).")
+    if not np.all(np.isfinite(p50_arr) & (p50_arr > 0)):
+        raise ValueError("p50 must be finite and strictly positive (> 0 mmHg).")
 
     if dynamic_n:
         n_arr = np.asarray(hill_n_dash(po2_arr), dtype=np.float64)
         n_scalar = po2_scalar
     else:
         n_arr, n_scalar = _as_float_array(n)
-        if np.any(n_arr <= 0):
-            raise ValueError("Hill coefficient n must be strictly positive (> 0).")
+        if not np.all(np.isfinite(n_arr) & (n_arr > 0)):
+            raise ValueError(
+                "Hill coefficient n must be finite and strictly positive (> 0)."
+            )
 
     po2_n = np.power(po2_arr, n_arr)
     p50_n = np.power(p50_arr, n_arr)
@@ -133,13 +135,15 @@ def po2_hill(
     if is_percent:
         so2_arr = so2_arr / 100.0
 
-    if np.any(so2_arr < 0) or np.any(so2_arr >= 1):
+    if not np.all(np.isfinite(so2_arr) & (so2_arr >= 0) & (so2_arr < 1)):
         scale_msg = "[0, 100)" if is_percent else "[0, 1)"
         raise ValueError(f"so2 must lie within {scale_msg} for finite PO2 inversion.")
-    if np.any(p50_arr <= 0):
-        raise ValueError("p50 must be strictly positive (> 0 mmHg).")
-    if np.any(n_arr <= 0):
-        raise ValueError("Hill coefficient n must be strictly positive (> 0).")
+    if not np.all(np.isfinite(p50_arr) & (p50_arr > 0)):
+        raise ValueError("p50 must be finite and strictly positive (> 0 mmHg).")
+    if not np.all(np.isfinite(n_arr) & (n_arr > 0)):
+        raise ValueError(
+            "Hill coefficient n must be finite and strictly positive (> 0)."
+        )
 
     ratio = so2_arr / (1.0 - so2_arr)
     po2 = p50_arr * np.power(ratio, 1.0 / n_arr)
@@ -185,13 +189,15 @@ def p50_hill(
     if is_percent:
         so2_arr = so2_arr / 100.0
 
-    if np.any(po2_arr <= 0):
-        raise ValueError("po2 must be strictly positive (> 0 mmHg).")
-    if np.any(so2_arr <= 0) or np.any(so2_arr >= 1):
+    if not np.all(np.isfinite(po2_arr) & (po2_arr > 0)):
+        raise ValueError("po2 must be finite and strictly positive (> 0 mmHg).")
+    if not np.all(np.isfinite(so2_arr) & (so2_arr > 0) & (so2_arr < 1)):
         scale_msg = "(0, 100)" if is_percent else "(0, 1)"
         raise ValueError(f"so2 must lie strictly within {scale_msg}.")
-    if np.any(n_arr <= 0):
-        raise ValueError("Hill coefficient n must be strictly positive (> 0).")
+    if not np.all(np.isfinite(n_arr) & (n_arr > 0)):
+        raise ValueError(
+            "Hill coefficient n must be finite and strictly positive (> 0)."
+        )
 
     p50 = po2_arr * np.power((1.0 - so2_arr) / so2_arr, 1.0 / n_arr)
 
@@ -238,9 +244,11 @@ def hill_coefficient(
         raise ValueError("po2 and so2 must have the same number of elements.")
     if po2_arr.size < 2:
         raise ValueError("At least 2 data points are required to fit Hill parameters.")
-    if np.any(po2_arr <= 0):
-        raise ValueError("All po2 values must be strictly positive (> 0 mmHg).")
-    if np.any(so2_arr <= 0) or np.any(so2_arr >= 1):
+    if not np.all(np.isfinite(po2_arr) & (po2_arr > 0)):
+        raise ValueError(
+            "All po2 values must be finite and strictly positive (> 0 mmHg)."
+        )
+    if not np.all(np.isfinite(so2_arr) & (so2_arr > 0) & (so2_arr < 1)):
         scale_msg = "(0, 100)" if is_percent else "(0, 1)"
         raise ValueError(f"All so2 values must lie strictly within {scale_msg}.")
     if np.allclose(po2_arr, po2_arr[0]):

@@ -102,6 +102,22 @@ class DashEquilibriumResult:
 
     Mirrors the named list returned by R ``rbcOxy::model_oxy_dash()`` (``SHbO2``,
     ``K4prime``, ``KHbO2``) plus derived ``p50``, ``n_hill``, and ``ph_rbc``.
+
+    Attributes
+    ----------
+    so2 : float or numpy.ndarray
+        Hemoglobin oxygen saturation as fraction in [0, 1] (or [0, 100]% if
+        ``as_percent=True``).
+    k4_prime : float or numpy.ndarray
+        Apparent O2 binding constant ``K4'`` in M^-1.
+    k_hbo2 : float or numpy.ndarray
+        Apparent overall Hb-O2 equilibrium association constant ``KHbO2`` in M^-1.
+    p50 : float or numpy.ndarray
+        Apparent hemoglobin P50 in mmHg.
+    n_hill : float or numpy.ndarray
+        PO2-dependent Hill cooperativity coefficient (dimensionless).
+    ph_rbc : float or numpy.ndarray
+        Intracellular erythrocyte pH (dimensionless).
     """
 
     so2: ScalarOrArray
@@ -130,7 +146,7 @@ def rbc_ph(ph_plasma: ArrayLike = STANDARD_PH_PLASMA) -> ScalarOrArray:
         Intracellular erythrocyte pH (7.24 at plasma pH 7.4).
     """
     ph_arr, is_scalar = _as_float_array(ph_plasma)
-    if np.any((ph_arr < 5.0) | (ph_arr > 9.0)):
+    if not np.all(np.isfinite(ph_arr) & (ph_arr >= 5.0) & (ph_arr <= 9.0)):
         raise ValueError("ph_plasma must lie within physiological bounds [5.0, 9.0].")
     result = 0.795 * ph_arr + 1.357
     return _unwrap_if_scalar(result, is_scalar)
@@ -155,8 +171,8 @@ def hill_n_dash(po2: ArrayLike) -> ScalarOrArray:
         Dynamic Hill cooperativity coefficient (dimensionless).
     """
     po2_arr, is_scalar = _as_float_array(po2)
-    if np.any(po2_arr < 0):
-        raise ValueError("po2 must be non-negative (>= 0 mmHg).")
+    if not np.all(np.isfinite(po2_arr) & (po2_arr >= 0)):
+        raise ValueError("po2 must be finite and non-negative (>= 0 mmHg).")
     nh = HILL_ALPHA - HILL_BETA * np.power(10.0, -(po2_arr / HILL_GAMMA))
     return _unwrap_if_scalar(nh, is_scalar)
 
@@ -181,9 +197,9 @@ def o2_solubility_dash(
     """
     t_arr, t_scalar = _as_float_array(temp_c)
     w_arr, w_scalar = _as_float_array(w_pl)
-    if np.any((t_arr <= 0.0) | (t_arr >= 60.0)):
+    if not np.all(np.isfinite(t_arr) & (t_arr > 0.0) & (t_arr < 60.0)):
         raise ValueError("temp_c must lie within (0, 60) degrees Celsius.")
-    if np.any((w_arr <= 0.0) | (w_arr > 1.0)):
+    if not np.all(np.isfinite(w_arr) & (w_arr > 0.0) & (w_arr <= 1.0)):
         raise ValueError("w_pl must lie within (0, 1].")
 
     dt = t_arr - 37.0
@@ -211,9 +227,9 @@ def co2_solubility_dash(
     """
     t_arr, t_scalar = _as_float_array(temp_c)
     w_arr, w_scalar = _as_float_array(w_pl)
-    if np.any((t_arr <= 0.0) | (t_arr >= 60.0)):
+    if not np.all(np.isfinite(t_arr) & (t_arr > 0.0) & (t_arr < 60.0)):
         raise ValueError("temp_c must lie within (0, 60) degrees Celsius.")
-    if np.any((w_arr <= 0.0) | (w_arr > 1.0)):
+    if not np.all(np.isfinite(w_arr) & (w_arr > 0.0) & (w_arr <= 1.0)):
         raise ValueError("w_pl must lie within (0, 1].")
 
     dt = t_arr - 37.0
@@ -226,12 +242,27 @@ def free_o2_dash(
     temp_c: ArrayLike = STANDARD_TEMP_C,
     w_pl: ArrayLike = STANDARD_W_PL,
 ) -> ScalarOrArray:
-    """Calculate free dissolved O2 concentration in blood water space in M (Eq. 2a)."""
+    """Calculate free dissolved O2 concentration in blood water space (Eq. 2a).
+
+    Parameters
+    ----------
+    po2 : float or array_like
+        Oxygen partial pressure in mmHg (must be finite and >= 0).
+    temp_c : float or array_like, default=37.0
+        Blood temperature in degrees Celsius (must be within (0, 60)).
+    w_pl : float or array_like, default=0.94
+        Fractional water space of plasma (dimensionless, in (0, 1]).
+
+    Returns
+    -------
+    float or numpy.ndarray
+        Free dissolved oxygen concentration in M (mol / L).
+    """
     po2_arr, po2_scalar = _as_float_array(po2)
     t_arr, t_scalar = _as_float_array(temp_c)
     w_arr, w_scalar = _as_float_array(w_pl)
-    if np.any(po2_arr < 0):
-        raise ValueError("po2 must be non-negative (>= 0 mmHg).")
+    if not np.all(np.isfinite(po2_arr) & (po2_arr >= 0)):
+        raise ValueError("po2 must be finite and non-negative (>= 0 mmHg).")
 
     ao2 = np.asarray(o2_solubility_dash(t_arr, w_arr), dtype=np.float64)
     return _unwrap_if_scalar(ao2 * po2_arr, po2_scalar and t_scalar and w_scalar)
@@ -242,12 +273,27 @@ def free_co2_dash(
     temp_c: ArrayLike = STANDARD_TEMP_C,
     w_pl: ArrayLike = STANDARD_W_PL,
 ) -> ScalarOrArray:
-    """Calculate free dissolved CO2 concentration in blood water space in M (Eq. 2b)."""
+    """Calculate free dissolved CO2 concentration in blood water space (Eq. 2b).
+
+    Parameters
+    ----------
+    pco2 : float or array_like
+        Carbon dioxide partial pressure in mmHg (must be finite and >= 0).
+    temp_c : float or array_like, default=37.0
+        Blood temperature in degrees Celsius (must be within (0, 60)).
+    w_pl : float or array_like, default=0.94
+        Fractional water space of plasma (dimensionless, in (0, 1]).
+
+    Returns
+    -------
+    float or numpy.ndarray
+        Free dissolved carbon dioxide concentration in M (mol / L).
+    """
     pco2_arr, pco2_scalar = _as_float_array(pco2)
     t_arr, t_scalar = _as_float_array(temp_c)
     w_arr, w_scalar = _as_float_array(w_pl)
-    if np.any(pco2_arr < 0):
-        raise ValueError("pco2 must be non-negative (>= 0 mmHg).")
+    if not np.all(np.isfinite(pco2_arr) & (pco2_arr >= 0)):
+        raise ValueError("pco2 must be finite and non-negative (>= 0 mmHg).")
 
     aco2 = np.asarray(co2_solubility_dash(t_arr, w_arr), dtype=np.float64)
     return _unwrap_if_scalar(aco2 * pco2_arr, pco2_scalar and t_scalar and w_scalar)
@@ -398,18 +444,24 @@ def p50_dash(
     bpg_s_arr, bpg_s_scalar = _as_float_array(bpg_s_mm)
     temp_s_arr, temp_s_scalar = _as_float_array(temp_s)
 
-    if np.any((ph_arr < 5.0) | (ph_arr > 9.0)):
+    if not np.all(np.isfinite(ph_arr) & (ph_arr >= 5.0) & (ph_arr <= 9.0)):
         raise ValueError("ph must lie within physiological bounds [5.0, 9.0].")
-    if np.any(pco2_arr < 0):
-        raise ValueError("pco2 must be non-negative (>= 0 mmHg).")
-    if np.any(bpg_arr < 0):
-        raise ValueError("bpg_mm must be non-negative (>= 0 mM).")
-    if np.any((temp_arr <= 0.0) | (temp_arr >= 60.0)):
+    if not np.all(np.isfinite(pco2_arr) & (pco2_arr >= 0)):
+        raise ValueError("pco2 must be finite and non-negative (>= 0 mmHg).")
+    if not np.all(np.isfinite(bpg_arr) & (bpg_arr >= 0)):
+        raise ValueError("bpg_mm must be finite and non-negative (>= 0 mM).")
+    if not np.all(np.isfinite(temp_arr) & (temp_arr > 0.0) & (temp_arr < 60.0)):
         raise ValueError("temp_c must lie within (0, 60) degrees Celsius.")
-    if np.any(p50_s_arr <= 0):
-        raise ValueError("p50_s must be strictly positive (> 0 mmHg).")
-    if np.any(bpg_s_arr < 0):
-        raise ValueError("bpg_s_mm must be non-negative (>= 0 mM).")
+    if not np.all(np.isfinite(p50_s_arr) & (p50_s_arr > 0)):
+        raise ValueError("p50_s must be finite and strictly positive (> 0 mmHg).")
+    if not np.all(np.isfinite(ph_s_arr) & (ph_s_arr >= 5.0) & (ph_s_arr <= 9.0)):
+        raise ValueError("ph_s must lie within physiological bounds [5.0, 9.0].")
+    if not np.all(np.isfinite(pco2_s_arr) & (pco2_s_arr >= 0)):
+        raise ValueError("pco2_s must be finite and non-negative (>= 0 mmHg).")
+    if not np.all(np.isfinite(bpg_s_arr) & (bpg_s_arr >= 0)):
+        raise ValueError("bpg_s_mm must be finite and non-negative (>= 0 mM).")
+    if not np.all(np.isfinite(temp_s_arr) & (temp_s_arr > 0.0) & (temp_s_arr < 60.0)):
+        raise ValueError("temp_s must lie within (0, 60) degrees Celsius.")
 
     _warn_if_high_rbc_ph(ph_arr, is_blood_ph, stacklevel=3)
 
@@ -508,17 +560,17 @@ def dash_oxygen_equilibrium(
     temp_arr, temp_scalar = _as_float_array(temp_val)
     w_arr, w_scalar = _as_float_array(w_pl)
 
-    if np.any(po2_arr < 0):
-        raise ValueError("po2 must be non-negative (>= 0 mmHg).")
-    if np.any(pco2_arr < 0):
-        raise ValueError("pco2 must be non-negative (>= 0 mmHg).")
-    if np.any(bpg_arr < 0):
-        raise ValueError("bpg_mm must be non-negative (>= 0 mM).")
-    if np.any((ph_arr < 5.0) | (ph_arr > 9.0)):
+    if not np.all(np.isfinite(po2_arr) & (po2_arr >= 0)):
+        raise ValueError("po2 must be finite and non-negative (>= 0 mmHg).")
+    if not np.all(np.isfinite(pco2_arr) & (pco2_arr >= 0)):
+        raise ValueError("pco2 must be finite and non-negative (>= 0 mmHg).")
+    if not np.all(np.isfinite(bpg_arr) & (bpg_arr >= 0)):
+        raise ValueError("bpg_mm must be finite and non-negative (>= 0 mM).")
+    if not np.all(np.isfinite(ph_arr) & (ph_arr >= 5.0) & (ph_arr <= 9.0)):
         raise ValueError("ph must lie within physiological bounds [5.0, 9.0].")
-    if np.any((temp_arr <= 0.0) | (temp_arr >= 60.0)):
+    if not np.all(np.isfinite(temp_arr) & (temp_arr > 0.0) & (temp_arr < 60.0)):
         raise ValueError("temp_c must lie within (0, 60) degrees Celsius.")
-    if np.any((w_arr <= 0.0) | (w_arr > 1.0)):
+    if not np.all(np.isfinite(w_arr) & (w_arr > 0.0) & (w_arr <= 1.0)):
         raise ValueError("w_pl must lie within (0, 1].")
 
     _warn_if_high_rbc_ph(ph_arr, is_blood_ph, stacklevel=3)

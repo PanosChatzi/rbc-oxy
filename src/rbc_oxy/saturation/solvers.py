@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Union
 
 import numpy as np
@@ -170,9 +171,13 @@ def po2_dash(
     if is_percent:
         so2_arr = so2_arr / 100.0
 
-    if np.any(so2_arr < 0.0) or np.any(so2_arr >= 1.0):
+    if not np.all(np.isfinite(so2_arr) & (so2_arr >= 0.0) & (so2_arr < 1.0)):
         scale_msg = "[0, 100)" if is_percent else "[0, 1)"
         raise ValueError(f"so2 must lie within {scale_msg} for finite PO2 inversion.")
+    if not math.isfinite(rtol) or rtol <= 0.0:
+        raise ValueError(f"rtol must be finite and strictly positive, got {rtol}.")
+    if not math.isfinite(xtol) or xtol <= 0.0:
+        raise ValueError(f"xtol must be finite and strictly positive, got {xtol}.")
 
     all_scalar = (
         so2_scalar

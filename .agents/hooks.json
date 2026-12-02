@@ -1,0 +1,11 @@
+{
+  "ruff-stop-gate": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "..\\.venv\\Scripts\\python.exe .\\hooks\\ruff_stop_gate.py",
+        "timeout": 15
+      }
+    ]
+  }
+}

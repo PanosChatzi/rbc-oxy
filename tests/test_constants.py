@@ -51,6 +51,14 @@ class TestConstants(unittest.TestCase):
         with self.assertRaises(ValueError):
             PhysiologicalState(hct=1.0)
 
+        for non_finite in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(ValueError):
+                PhysiologicalState(pco2=non_finite)
+            with self.assertRaises(ValueError):
+                PhysiologicalState(bpg_mm=non_finite)
+            with self.assertRaises(ValueError):
+                PhysiologicalState(hb_g_dl=non_finite)
+
 
 if __name__ == "__main__":
     unittest.main()

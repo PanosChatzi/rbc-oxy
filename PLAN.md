@@ -104,8 +104,8 @@ Ideas saved for future planning sessions:
 | **Level 1** | Core workflow: Model selection, slash commands, `@` mentions, and local vs. global rules (`AGENTS.md` created) | Completed |
 | **Level 2** | Authoring your first project skill (`.agents/skills/validate-r-parity/`) & using `/grill-me` | Completed |
 | **Level 3** | Model selection & Orchestrator covered; Subagents (`research` demonstrated in Phase 4) & `/learn` | Completed |
-| **Level 4** | Multi-agent workflows (`/teamwork`, `/boost`, `run_workflow`) & Hooks (`hooks.json`) | Active (Phase 5) |
-| **Level 5** | Packaging reusable Plugins, MCP integrations & Scheduled Automations (`/schedule`) | Upcoming (Phase 5) |
+| **Level 4** | Multi-agent workflows (`/teamwork`, `/boost`, `run_workflow`) & Hooks (`.agents/hooks.json` created) | Completed |
+| **Level 5** | Packaging reusable Plugins (`sci-py-physiology`), Marketplace Science plugins & `/schedule` | Completed |
 
 ---
 

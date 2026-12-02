@@ -7,6 +7,7 @@ Chatzinikolaou et al. (Acta Physiologica, 2024).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 # ---------------------------------------------------------------------------
@@ -100,19 +101,25 @@ class PhysiologicalState:
                 "ph_plasma must be within physiological bounds [6.0, 8.5], "
                 f"got {self.ph_plasma}"
             )
-        if self.pco2 < 0:
-            raise ValueError(f"pco2 must be non-negative, got {self.pco2}")
+        if not math.isfinite(self.pco2) or self.pco2 < 0:
+            raise ValueError(
+                f"pco2 must be finite and non-negative, got {self.pco2}"
+            )
         if not (0.0 < self.temp_c < 60.0):
             raise ValueError(
                 f"temp_c must be within (0, 60) degrees Celsius, got {self.temp_c}"
             )
-        if self.bpg_mm < 0:
-            raise ValueError(f"bpg_mm must be non-negative, got {self.bpg_mm}")
-        if self.hb_g_dl < 0:
-            raise ValueError(f"hb_g_dl must be non-negative, got {self.hb_g_dl}")
+        if not math.isfinite(self.bpg_mm) or self.bpg_mm < 0:
+            raise ValueError(
+                f"bpg_mm must be finite and non-negative, got {self.bpg_mm}"
+            )
+        if not math.isfinite(self.hb_g_dl) or self.hb_g_dl < 0:
+            raise ValueError(
+                f"hb_g_dl must be finite and non-negative, got {self.hb_g_dl}"
+            )
         if not (0.0 < self.hct < 1.0):
             raise ValueError(f"hct must be in (0, 1), got {self.hct}")
 
 
 #: Default resting physiological state
-STANDARD_STATE = PhysiologicalState()
+STANDARD_STATE: PhysiologicalState = PhysiologicalState()
