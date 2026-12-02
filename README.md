@@ -1,8 +1,9 @@
 # rbc-oxy
 
 [![CI](https://github.com/PanosChatzi/rbc-oxy/actions/workflows/ci.yml/badge.svg)](https://github.com/PanosChatzi/rbc-oxy/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/rbc-oxy)](https://pypi.org/project/rbc-oxy/)
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://rbc-oxygen-metabolism.streamlit.app/)
-[![Release](https://img.shields.io/github/v/release/PanosChatzi/rbc-oxy)](https://github.com/PanosChatzi/rbc-oxy/releases/tag/v0.1.0)
+[![Release](https://img.shields.io/github/v/release/PanosChatzi/rbc-oxy)](https://github.com/PanosChatzi/rbc-oxy/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 

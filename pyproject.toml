@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rbc-oxy"
-version = "0.1.0"
+version = "0.1.1"
 description = "Mathematical models and simulations of erythrocyte oxygen metabolism, hemoglobin-oxygen dissociation, oxygen transport capacity, and capillary transit."
 readme = "README.md"
 license = "MIT"

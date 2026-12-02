@@ -79,6 +79,21 @@ Companion Python package to the R package [`erythrocyte-oxygen-metabolism`](http
 - [x] **5.2** Build Streamlit interactive explorer (`src/rbc_oxy/app/streamlit_app.py`) mirroring the R Shiny app with Plotly charts and 320 DPI Matplotlib SVG download.
 - [x] **5.3** Set up GitHub Actions CI workflow (`.github/workflows/ci.yml`: `pytest` + `ruff` + `uv build`), polish `README.md`, and verify clean `uv build` wheel & sdist.
 - [x] **5.4** Initialize local git repository, tag `v0.1.0`, and cross-link with `PanosChatzi/erythrocyte-oxygen-metabolism`.
+- [x] **5.5** Configure PyPI Trusted Publishing workflow (`.github/workflows/publish.yml`) and prepare `v0.1.1` release.
+
+---
+
+## Future Roadmap (`v0.2` & Ecosystem Architecture)
+
+Ideas saved for future planning sessions:
+
+- **`rbc-oxy v0.2` (Blood-Gas & Microvascular Transport)**:
+  - Classic/clinical ODC models: Severinghaus (1979), Kelman (1966), and Adair (1925) 4-step binding.
+  - Full $\text{CO}_2$ transport & Haldane effect (Dash & Bassingthwaighte 2010/2016) coupled with $\text{O}_2$ saturation.
+  - Dyshemoglobins & variants ($\text{COHb}$, $\text{MetHb}$, $\text{HbF}$).
+  - Coupled Bohr–Haldane capillary offloading + 2×2 publication panel figure helper (`odc_panel.svg`).
+- **Separate Repository (Erythrocyte Glycolysis & Coupled Muscle Bioenergetics)**:
+  - Keep metabolic ODE networks (RBC glycolysis / Rapoport–Luebering shunt / pentose phosphate pathway + skeletal muscle PCr–CK, glycolysis, and oxidative phosphorylation) in a dedicated repository that imports `rbc-oxy` via `pip install rbc-oxy` to couple dynamic intracellular 2,3-BPG and $\text{pH}_{\text{rbc}}$ to capillary $\text{O}_2$ offloading.
 
 ---
 
