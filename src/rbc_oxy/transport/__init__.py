@@ -1,7 +1,17 @@
-"""Blood oxygen transport, content, and systemic delivery calculations."""
+"""Blood oxygen and carbon dioxide transport, content, and buffering models."""
 
 from __future__ import annotations
 
+from rbc_oxy.transport.alveolar import (
+    SEA_LEVEL_PRESSURE_MMHG,
+    STANDARD_FIO2,
+    STANDARD_RER,
+    WATER_VAPOR_PRESSURE_37C_MMHG,
+    alveolar_po2,
+    arterial_po2_from_alveolar,
+    barometric_pressure_altitude,
+    water_vapor_pressure,
+)
 from rbc_oxy.transport.capacity import (
     DUNN_O2_SOLUBILITY_KPA,
     HB_MOLAR_MASS_G_MOL,
@@ -18,14 +28,36 @@ from rbc_oxy.transport.capacity import (
     oxygen_delivery,
     oxygen_extraction_ratio,
 )
+from rbc_oxy.transport.co2 import (
+    CARBONIC_PK1_STD,
+    CO2_MOLAR_VOLUME_L_MOL,
+    CO2TransportResult,
+    bicarbonate_dash,
+    blood_co2_content_dash,
+    carbamino_co2_dash,
+    dissolved_co2_dash,
+    haldane_shift,
+    shbco2_dash,
+    solve_blood_ph,
+)
+from rbc_oxy.transport.vo2 import (
+    FickResult,
+    WagnerResult,
+    fick_from_states,
+    vo2_fick,
+    wagner_vo2max,
+)
 
 __all__ = [
     "HB_MOLAR_MASS_G_MOL",
     "O2_MOLAR_VOLUME_L_MOL",
+    "CO2_MOLAR_VOLUME_L_MOL",
+    "CARBONIC_PK1_STD",
     "MMHG_PER_KPA",
     "DUNN_O2_SOLUBILITY_KPA",
     "STANDARD_WATER_PLASMA",
     "STANDARD_WATER_RBC",
+    "CO2TransportResult",
     "dissolved_oxygen",
     "bound_oxygen",
     "blood_oxygen_content",
@@ -34,4 +66,24 @@ __all__ = [
     "arteriovenous_difference",
     "oxygen_delivery",
     "oxygen_extraction_ratio",
+    "shbco2_dash",
+    "dissolved_co2_dash",
+    "bicarbonate_dash",
+    "carbamino_co2_dash",
+    "blood_co2_content_dash",
+    "solve_blood_ph",
+    "haldane_shift",
+    "SEA_LEVEL_PRESSURE_MMHG",
+    "WATER_VAPOR_PRESSURE_37C_MMHG",
+    "STANDARD_FIO2",
+    "STANDARD_RER",
+    "barometric_pressure_altitude",
+    "water_vapor_pressure",
+    "alveolar_po2",
+    "arterial_po2_from_alveolar",
+    "FickResult",
+    "WagnerResult",
+    "vo2_fick",
+    "fick_from_states",
+    "wagner_vo2max",
 ]

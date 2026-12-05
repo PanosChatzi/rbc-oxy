@@ -67,6 +67,24 @@ STANDARD_ARTERIAL_PO2: float = 100.0
 #: Standard mixed venous PO2 (mmHg)
 STANDARD_VENOUS_PO2: float = 40.0
 
+# ---------------------------------------------------------------------------
+# Dyshemoglobin & Hemoglobin Variant Constants
+# ---------------------------------------------------------------------------
+
+#: Standard human fetal hemoglobin P50 (mmHg) at pH=7.4, PCO2=40 mmHg, T=37 C
+STANDARD_HBF_P50: float = 19.0
+
+#: Relative 2,3-BPG allosteric sensitivity of HbF vs HbA (dimensionless)
+HBF_BPG_SENSITIVITY_FACTOR: float = 0.25
+
+#: Exponential P50 left-shift coefficient for COHb
+#: (dimensionless; Roughton & Darling 1944 / Okada et al. 1976)
+COHB_SHIFT_COEFF: float = 1.95
+
+#: Exponential P50 left-shift coefficient for MetHb
+#: (dimensionless; Darling & Roughton 1942 / Okada et al. 1976)
+METHB_SHIFT_COEFF: float = 0.95
+
 
 @dataclass(frozen=True)
 class PhysiologicalState:
@@ -75,7 +93,7 @@ class PhysiologicalState:
     Parameters
     ----------
     ph_plasma : float, default=7.4
-        Extracellular plasma pH.
+        Extracellular plasma pH (dimensionless).
     pco2 : float, default=40.0
         Partial pressure of carbon dioxide in mmHg.
     temp_c : float, default=37.0
@@ -83,9 +101,15 @@ class PhysiologicalState:
     bpg_mm : float, default=4.65
         Intracellular erythrocyte 2,3-BPG concentration in mM.
     hb_g_dl : float, default=15.0
-        Blood hemoglobin concentration in g/dL.
+        Total blood hemoglobin concentration in g/dL.
     hct : float, default=0.45
-        Blood hematocrit as a fraction (0 < hct < 1).
+        Blood hematocrit as a fraction (0 < hct < 1, dimensionless).
+    f_cohb : float, default=0.0
+        Fraction of total hemoglobin present as carboxyhemoglobin (COHb) in [0, 1].
+    f_methb : float, default=0.0
+        Fraction of total hemoglobin present as methemoglobin (MetHb) in [0, 1].
+    f_hbf : float, default=0.0
+        Fraction of total hemoglobin present as fetal hemoglobin (HbF) in [0, 1].
     """
 
     ph_plasma: float = STANDARD_PH_PLASMA
@@ -94,20 +118,24 @@ class PhysiologicalState:
     bpg_mm: float = STANDARD_BPG_MM
     hb_g_dl: float = STANDARD_HB_G_DL
     hct: float = STANDARD_HCT
+    f_cohb: float = 0.0
+    f_methb: float = 0.0
+    f_hbf: float = 0.0
 
     def __post_init__(self) -> None:
-        if not (6.0 <= self.ph_plasma <= 8.5):
+        if not math.isfinite(self.ph_plasma) or not (6.0 <= self.ph_plasma <= 8.5):
             raise ValueError(
-                "ph_plasma must be within physiological bounds [6.0, 8.5], "
+                "ph_plasma must be finite and within physiological bounds [6.0, 8.5], "
                 f"got {self.ph_plasma}"
             )
         if not math.isfinite(self.pco2) or self.pco2 < 0:
             raise ValueError(
                 f"pco2 must be finite and non-negative, got {self.pco2}"
             )
-        if not (0.0 < self.temp_c < 60.0):
+        if not math.isfinite(self.temp_c) or not (0.0 < self.temp_c < 60.0):
             raise ValueError(
-                f"temp_c must be within (0, 60) degrees Celsius, got {self.temp_c}"
+                "temp_c must be finite and within (0, 60) degrees Celsius, "
+                f"got {self.temp_c}"
             )
         if not math.isfinite(self.bpg_mm) or self.bpg_mm < 0:
             raise ValueError(
@@ -117,8 +145,40 @@ class PhysiologicalState:
             raise ValueError(
                 f"hb_g_dl must be finite and non-negative, got {self.hb_g_dl}"
             )
-        if not (0.0 < self.hct < 1.0):
-            raise ValueError(f"hct must be in (0, 1), got {self.hct}")
+        if not math.isfinite(self.hct) or not (0.0 < self.hct < 1.0):
+            raise ValueError(f"hct must be finite and in (0, 1), got {self.hct}")
+
+        for name, val in (
+            ("f_cohb", self.f_cohb),
+            ("f_methb", self.f_methb),
+            ("f_hbf", self.f_hbf),
+        ):
+            if not math.isfinite(val) or not (0.0 <= val <= 1.0):
+                raise ValueError(
+                    f"{name} must be finite and within [0.0, 1.0], got {val}"
+                )
+
+        total_variant_fraction = self.f_cohb + self.f_methb + self.f_hbf
+        if total_variant_fraction > 1.0 + 1e-12:
+            raise ValueError(
+                "Sum of f_cohb + f_methb + f_hbf must not exceed 1.0, "
+                f"got {total_variant_fraction}"
+            )
+
+    @property
+    def f_hba(self) -> float:
+        """Adult functional HbA fraction of total hemoglobin (dimensionless, [0, 1])."""
+        return max(0.0, 1.0 - self.f_cohb - self.f_methb - self.f_hbf)
+
+    @property
+    def f_functional(self) -> float:
+        """Reversible O2-capable Hb fraction HbA + HbF (dimensionless, [0, 1])."""
+        return max(0.0, 1.0 - self.f_cohb - self.f_methb)
+
+    @property
+    def functional_hb_g_dl(self) -> float:
+        """Functional O2-carrying hemoglobin concentration in g/dL."""
+        return self.hb_g_dl * self.f_functional
 
 
 #: Default resting physiological state

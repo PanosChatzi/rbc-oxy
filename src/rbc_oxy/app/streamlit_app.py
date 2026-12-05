@@ -8,10 +8,14 @@ Run locally with::
 from __future__ import annotations
 
 import io
+from collections.abc import Callable
 from typing import Any, Literal
 
 import matplotlib
+import numpy as np
+import plotly.graph_objects as go
 import streamlit as st
+from plotly.subplots import make_subplots
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -19,7 +23,38 @@ import matplotlib.pyplot as plt
 import rbc_oxy as rbc
 from rbc_oxy.constants import STANDARD_STATE, PhysiologicalState
 
-ModelName = Literal["dash", "hill"]
+ModelName = Literal["dash", "hill", "severinghaus", "kelman", "adair"]
+
+MODEL_LABELS: dict[ModelName, str] = {
+    "dash": "Dash & Bassingthwaighte (2016)",
+    "hill": "Hill Equation",
+    "severinghaus": "Severinghaus (1979)",
+    "kelman": "Kelman (1966)",
+    "adair": "Adair (1925)",
+}
+
+_STATE_ODC_MODELS: dict[str, tuple[Callable[..., Any], Callable[..., Any], str]] = {
+    "dash": (
+        rbc.p50_dash,
+        rbc.so2_dash,
+        "Oxygen-Hemoglobin Dissociation Curve Shift",
+    ),
+    "severinghaus": (
+        rbc.p50_severinghaus,
+        rbc.so2_severinghaus,
+        "Severinghaus (1979) ODC Shift",
+    ),
+    "kelman": (
+        rbc.p50_kelman,
+        rbc.so2_kelman,
+        "Kelman (1966) ODC Shift",
+    ),
+    "adair": (
+        rbc.p50_adair,
+        rbc.so2_adair,
+        "Adair (1925) ODC Shift",
+    ),
+}
 
 PRESETS: dict[str, PhysiologicalState] = {
     "Standard Rest": STANDARD_STATE,
@@ -66,6 +101,21 @@ def _render_svg_bytes(fig: Any) -> bytes:
     return buf.getvalue()
 
 
+def _clamp_hb_fractions(
+    cohb_pct: float,
+    methb_pct: float,
+    hbf_pct: float,
+) -> tuple[float, float, float, bool]:
+    """Convert percentage sliders to [0, 1] fractions, clamping if sum > 100%."""
+    f_cohb = min(max(cohb_pct / 100.0, 0.0), 1.0)
+    f_methb = min(max(methb_pct / 100.0, 0.0), max(0.0, 1.0 - f_cohb))
+    remaining = max(0.0, 1.0 - f_cohb - f_methb)
+    raw_hbf = max(hbf_pct / 100.0, 0.0)
+    f_hbf = min(raw_hbf, remaining)
+    was_clamped = (cohb_pct + methb_pct + hbf_pct) > 100.0 + 1e-9
+    return f_cohb, f_methb, f_hbf, was_clamped
+
+
 def compute_odc_tab(
     state: PhysiologicalState,
     *,
@@ -76,32 +126,7 @@ def compute_odc_tab(
 ) -> dict[str, Any]:
     """Compute metrics and Plotly/Matplotlib figures for Tab 1 (ODC)."""
     ph_rbc_val = float(rbc.rbc_ph(state.ph_plasma))
-    if model_choice == "dash":
-        p50_std = float(rbc.p50_dash(state=STANDARD_STATE))
-        p50_cur = float(rbc.p50_dash(state=state))
-        so2_art = float(rbc.so2_dash(100.0, state=state, as_percent=True))
-        so2_ven = float(rbc.so2_dash(40.0, state=state, as_percent=True))
-        fig_plotly = rbc.plot_odc_shift(
-            baseline=STANDARD_STATE,
-            shifted=state,
-            backend="plotly",
-            model="dash",
-            baseline_label="Standard (pH 7.40, 37 °C)",
-            shifted_label=preset_name,
-            shifted_linestyle="dashed",
-            title="Oxygen-Hemoglobin Dissociation Curve Shift",
-        )
-        fig_mpl, _ = rbc.plot_odc_shift(
-            baseline=STANDARD_STATE,
-            shifted=state,
-            backend="matplotlib",
-            model="dash",
-            baseline_label="Standard (pH 7.40, 37 °C)",
-            shifted_label=preset_name,
-            shifted_linestyle="dashed",
-            title="Oxygen-Hemoglobin Dissociation Curve Shift",
-        )
-    else:
+    if model_choice == "hill":
         p50_std = float(rbc.STANDARD_P50)
         p50_cur = float(hill_p50)
         so2_art = float(rbc.so2_hill(100.0, p50=hill_p50, n=hill_n, as_percent=True))
@@ -128,6 +153,34 @@ def compute_odc_tab(
             shifted_linestyle="dashed",
             title="Hill Oxygen Dissociation Curve Shift",
         )
+    elif model_choice in _STATE_ODC_MODELS:
+        p50_fn, so2_fn, title = _STATE_ODC_MODELS[model_choice]
+        p50_std = float(p50_fn(state=STANDARD_STATE))
+        p50_cur = float(p50_fn(state=state))
+        so2_art = float(so2_fn(100.0, state=state, as_percent=True))
+        so2_ven = float(so2_fn(40.0, state=state, as_percent=True))
+        fig_plotly = rbc.plot_odc_shift(
+            baseline=STANDARD_STATE,
+            shifted=state,
+            backend="plotly",
+            model=model_choice,
+            baseline_label="Standard (pH 7.40, 37 °C)",
+            shifted_label=preset_name,
+            shifted_linestyle="dashed",
+            title=title,
+        )
+        fig_mpl, _ = rbc.plot_odc_shift(
+            baseline=STANDARD_STATE,
+            shifted=state,
+            backend="matplotlib",
+            model=model_choice,
+            baseline_label="Standard (pH 7.40, 37 °C)",
+            shifted_label=preset_name,
+            shifted_linestyle="dashed",
+            title=title,
+        )
+    else:
+        raise ValueError(f"Unsupported model_choice: {model_choice!r}")
 
     return {
         "p50_cur": p50_cur,
@@ -151,12 +204,15 @@ def compute_transport_tab(
     hill_n: float = rbc.STANDARD_HILL_N,
 ) -> dict[str, Any]:
     """Compute blood oxygen content, delivery, and extraction for Tab 2."""
-    if model_choice == "dash":
-        so2_art = float(rbc.so2_dash(po2_art, state=state))
-        so2_ven = float(rbc.so2_dash(po2_ven, state=state))
-    else:
+    if model_choice == "hill":
         so2_art = float(rbc.so2_hill(po2_art, p50=hill_p50, n=hill_n))
         so2_ven = float(rbc.so2_hill(po2_ven, p50=hill_p50, n=hill_n))
+    elif model_choice in _STATE_ODC_MODELS:
+        _, so2_fn, _ = _STATE_ODC_MODELS[model_choice]
+        so2_art = float(so2_fn(po2_art, state=state))
+        so2_ven = float(so2_fn(po2_ven, state=state))
+    else:
+        raise ValueError(f"Unsupported model_choice: {model_choice!r}")
 
     cao2_dash = float(rbc.blood_oxygen_content_dash(po2_art, so2_art, state=state))
     cvo2_dash = float(rbc.blood_oxygen_content_dash(po2_ven, so2_ven, state=state))
@@ -168,12 +224,8 @@ def compute_transport_tab(
         else 0.0
     )
 
-    cao2_dunn = float(
-        rbc.blood_oxygen_content_dunn(po2_art, so2_art, hb_g_dl=state.hb_g_dl)
-    )
-    cvo2_dunn = float(
-        rbc.blood_oxygen_content_dunn(po2_ven, so2_ven, hb_g_dl=state.hb_g_dl)
-    )
+    cao2_dunn = float(rbc.blood_oxygen_content_dunn(po2_art, so2_art, state=state))
+    cvo2_dunn = float(rbc.blood_oxygen_content_dunn(po2_ven, so2_ven, state=state))
     dissolved_art = float(rbc.dissolved_oxygen(po2_art))
     dissolved_ven = float(rbc.dissolved_oxygen(po2_ven))
 
@@ -202,13 +254,14 @@ def compute_capillary_tab(
     hill_n: float = rbc.STANDARD_HILL_N,
 ) -> dict[str, Any]:
     """Simulate capillary O2 offloading and build the Plotly profile for Tab 3."""
+    cap_model: Literal["dash", "hill"] = "hill" if model_choice == "hill" else "dash"
     profile = rbc.simulate_capillary_offloading(
         po2_arterial=po2_arterial,
         po2_tissue=po2_tissue,
         transit_time_s=transit_time_s,
         diffusing_conductance=diffusing_conductance,
         state=state,
-        model=model_choice,
+        model=cap_model,
         p50=hill_p50,
         hill_n=hill_n,
     )
@@ -220,6 +273,356 @@ def compute_capillary_tab(
     return {
         "profile": profile,
         "fig_cap": fig_cap,
+    }
+
+
+def compute_dyshemoglobin_tab(state: PhysiologicalState) -> dict[str, Any]:
+    """Compare classic ODC models and compute dyshemoglobin/HbF equilibrium (Tab 4)."""
+    po2_grid = np.linspace(0.0, 100.0, 201, dtype=np.float64)
+
+    classic_specs: tuple[tuple[str, str, str], ...] = (
+        ("Dash", "#000000", "solid"),
+        ("Severinghaus", "#1F77B4", "dashed"),
+        ("Kelman", "#2CA02C", "dotted"),
+        ("Adair", "#9467BD", "dashdot"),
+    )
+    classic_key_map = {
+        "Dash": "dash",
+        "Severinghaus": "severinghaus",
+        "Kelman": "kelman",
+        "Adair": "adair",
+    }
+
+    p50_models: dict[str, float] = {}
+    so2_models: dict[str, np.ndarray] = {}
+    so2_art_models: dict[str, float] = {}
+    so2_ven_models: dict[str, float] = {}
+
+    for label, _, _ in classic_specs:
+        p50_fn, so2_fn, _ = _STATE_ODC_MODELS[classic_key_map[label]]
+        p50_models[label] = float(p50_fn(state=state))
+        so2_models[label] = np.asarray(
+            so2_fn(po2_grid, state=state, as_percent=True), dtype=np.float64
+        )
+        so2_art_models[label] = float(so2_fn(100.0, state=state, as_percent=True))
+        so2_ven_models[label] = float(so2_fn(40.0, state=state, as_percent=True))
+
+    dyshb_eq = rbc.dyshemoglobin_equilibrium(po2_grid, state=state, as_percent=True)
+    p50_dyshb: float | None = (
+        float(rbc.p50_dyshemoglobin(state=state))
+        if state.f_functional > 1e-12
+        else None
+    )
+    functional_hb_g_dl = float(state.functional_hb_g_dl)
+    so2_art_func = float(rbc.functional_so2(100.0, state=state, as_percent=True))
+    fo2hb_art = float(rbc.fractional_fo2hb(100.0, state=state, as_percent=True))
+    so2_ven_func = float(rbc.functional_so2(40.0, state=state, as_percent=True))
+    fo2hb_ven = float(rbc.fractional_fo2hb(40.0, state=state, as_percent=True))
+
+    plotly_dash_map = {
+        "solid": "solid",
+        "dashed": "dash",
+        "dotted": "dot",
+        "dashdot": "dashdot",
+    }
+
+    fig_plotly = make_subplots(
+        rows=1,
+        cols=2,
+        subplot_titles=(
+            "Classic ODC Models at Current State",
+            "Dyshemoglobin & HbF: Functional SO2 vs FO2Hb",
+        ),
+        horizontal_spacing=0.10,
+    )
+    for label, color, ls in classic_specs:
+        fig_plotly.add_trace(
+            go.Scatter(
+                x=po2_grid,
+                y=so2_models[label],
+                mode="lines",
+                name=f"{label} (P50={p50_models[label]:.1f})",
+                line={"color": color, "width": 2.2, "dash": plotly_dash_map[ls]},
+            ),
+            row=1,
+            col=1,
+        )
+
+    fig_plotly.add_trace(
+        go.Scatter(
+            x=po2_grid,
+            y=so2_models["Dash"],
+            mode="lines",
+            name="Pure HbA Reference (Dash)",
+            line={"color": "#555555", "width": 1.8, "dash": "dash"},
+        ),
+        row=1,
+        col=2,
+    )
+    fig_plotly.add_trace(
+        go.Scatter(
+            x=po2_grid,
+            y=np.asarray(dyshb_eq.functional_so2, dtype=np.float64),
+            mode="lines",
+            name="Functional SO2 (%)",
+            line={"color": "#D62728", "width": 2.5},
+        ),
+        row=1,
+        col=2,
+    )
+    fig_plotly.add_trace(
+        go.Scatter(
+            x=po2_grid,
+            y=np.asarray(dyshb_eq.fractional_fo2hb, dtype=np.float64),
+            mode="lines",
+            name="Co-oximetry FO2Hb (%)",
+            line={"color": "#1F77B4", "width": 2.5},
+        ),
+        row=1,
+        col=2,
+    )
+    fig_plotly.update_layout(
+        template="plotly_white",
+        hovermode="x unified",
+        margin={"l": 60, "r": 25, "t": 55, "b": 55},
+        legend={"orientation": "h", "y": -0.22, "x": 0.5, "xanchor": "center"},
+    )
+    fig_plotly.update_xaxes(title_text="PO2 (mmHg)", range=[0.0, 100.0])
+    fig_plotly.update_yaxes(title_text="Saturation / Fraction (%)", range=[0.0, 100.0])
+
+    mpl_ls_map = {"solid": "-", "dashed": "--", "dotted": ":", "dashdot": "-."}
+    fig_mpl, axes = plt.subplots(1, 2, figsize=(11.0, 4.4))
+    for label, color, ls in classic_specs:
+        axes[0].plot(
+            po2_grid,
+            so2_models[label],
+            color=color,
+            linestyle=mpl_ls_map[ls],
+            linewidth=1.8,
+            label=f"{label} (P50={p50_models[label]:.1f})",
+        )
+    axes[0].set_title("Classic ODC Models at State")
+    axes[0].set_xlabel("PO2 (mmHg)")
+    axes[0].set_ylabel("O2 Saturation (%)")
+    axes[0].set_xlim(0.0, 100.0)
+    axes[0].set_ylim(0.0, 100.0)
+    axes[0].legend(frameon=False, fontsize=8.5, loc="lower right")
+
+    axes[1].plot(
+        po2_grid,
+        so2_models["Dash"],
+        color="#555555",
+        linestyle="--",
+        linewidth=1.5,
+        label="Pure HbA (Dash)",
+    )
+    axes[1].plot(
+        po2_grid,
+        dyshb_eq.functional_so2,
+        color="#D62728",
+        linestyle="-",
+        linewidth=2.0,
+        label="Functional SO2 (%)",
+    )
+    axes[1].plot(
+        po2_grid,
+        dyshb_eq.fractional_fo2hb,
+        color="#1F77B4",
+        linestyle="-",
+        linewidth=2.0,
+        label="Co-oximetry FO2Hb (%)",
+    )
+    axes[1].set_title("Dyshemoglobin & HbF Equilibrium")
+    axes[1].set_xlabel("PO2 (mmHg)")
+    axes[1].set_ylabel("Saturation / Fraction (%)")
+    axes[1].set_xlim(0.0, 100.0)
+    axes[1].set_ylim(0.0, 100.0)
+    axes[1].legend(frameon=False, fontsize=8.5, loc="lower right")
+
+    for ax in axes:
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+
+    fig_mpl.tight_layout()
+
+    return {
+        "po2_grid": po2_grid,
+        "p50_models": p50_models,
+        "so2_models": so2_models,
+        "so2_art_models": so2_art_models,
+        "so2_ven_models": so2_ven_models,
+        "dyshb_eq": dyshb_eq,
+        "p50_dyshemoglobin": p50_dyshb,
+        "functional_hb_g_dl": functional_hb_g_dl,
+        "so2_art_func": so2_art_func,
+        "fo2hb_art": fo2hb_art,
+        "so2_ven_func": so2_ven_func,
+        "fo2hb_ven": fo2hb_ven,
+        "fig_plotly": fig_plotly,
+        "svg_bytes": _render_svg_bytes(fig_mpl),
+    }
+
+
+def compute_coupled_capillary_tab(
+    state: PhysiologicalState,
+    *,
+    po2_arterial: float = 95.0,
+    po2_tissue: float = 20.0,
+    pco2_tissue: float = 46.0,
+    transit_time_s: float = 0.75,
+    bohr_effect: bool = True,
+    haldane_effect: bool = True,
+) -> dict[str, Any]:
+    """Compute coupled O2-CO2-pH profile, CO2 speciation, and Haldane shift."""
+    profile = rbc.simulate_coupled_capillary(
+        po2_arterial=po2_arterial,
+        po2_tissue=po2_tissue,
+        pco2_tissue=pco2_tissue,
+        transit_time_s=transit_time_s,
+        state=state,
+        bohr_effect=bohr_effect,
+        haldane_effect=haldane_effect,
+    )
+
+    po2_art_val = float(profile.po2_mmhg[0])
+    pco2_art_val = float(profile.pco2_mmhg[0])
+    ph_art_val = float(profile.ph_plasma[0])
+    po2_ven_val = float(profile.po2_mmhg[-1])
+    pco2_ven_val = float(profile.pco2_mmhg[-1])
+    ph_ven_val = float(profile.ph_plasma[-1])
+
+    co2_art = rbc.blood_co2_content_dash(
+        pco2_art_val,
+        po2=po2_art_val,
+        ph=ph_art_val,
+        state=state,
+    )
+    co2_ven = rbc.blood_co2_content_dash(
+        pco2_ven_val,
+        po2=po2_ven_val,
+        ph=ph_ven_val,
+        state=state,
+    )
+
+    haldane_isohydric = float(
+        rbc.haldane_shift(
+            pco2=state.pco2,
+            po2_low=po2_ven_val,
+            po2_high=po2_art_val,
+            state=state,
+            closed_buffer=False,
+        )
+    )
+    haldane_closed_buffer = float(
+        rbc.haldane_shift(
+            pco2=state.pco2,
+            po2_low=po2_ven_val,
+            po2_high=po2_art_val,
+            state=state,
+            closed_buffer=True,
+        )
+    )
+
+    fig_plotly = rbc.plot_coupled_capillary(
+        profile,
+        backend="plotly",
+        as_percent=True,
+        title="Coupled O2-CO2-pH Capillary Transit Dynamics",
+    )
+    fig_mpl, _ = rbc.plot_coupled_capillary(
+        profile,
+        backend="matplotlib",
+        as_percent=True,
+        title="Coupled O2-CO2-pH Capillary Transit Dynamics",
+    )
+
+    return {
+        "profile": profile,
+        "co2_art": co2_art,
+        "co2_ven": co2_ven,
+        "haldane_isohydric": haldane_isohydric,
+        "haldane_closed_buffer": haldane_closed_buffer,
+        "fig_plotly": fig_plotly,
+        "svg_bytes": _render_svg_bytes(fig_mpl),
+    }
+
+
+def compute_wagner_tab(
+    state: PhysiologicalState,
+    *,
+    cardiac_output_l_min: float = 20.0,
+    dmo2_ml_min_mmhg: float = 70.0,
+    altitude_m: float = 0.0,
+    po2_mito: float = 0.0,
+    method: Literal["linear", "bohr"] = "linear",
+    body_mass_kg: float = 70.0,
+) -> dict[str, Any]:
+    """Compute altitude alveolar/arterial PO2 and Wagner VO2max equilibrium (Tab 6)."""
+    pb_sea = float(rbc.barometric_pressure_altitude(0.0))
+    ph2o_sea = float(rbc.water_vapor_pressure(STANDARD_STATE.temp_c))
+    pao2_sea = float(
+        rbc.alveolar_po2(
+            barometric_pressure_mmhg=pb_sea,
+            paco2_mmhg=STANDARD_STATE.pco2,
+            ph2o_mmhg=ph2o_sea,
+            clip_zero=True,
+        )
+    )
+    art_po2_sea = float(rbc.arterial_po2_from_alveolar(pao2_sea))
+
+    pb_mmhg = float(rbc.barometric_pressure_altitude(altitude_m))
+    ph2o_mmhg = float(rbc.water_vapor_pressure(state.temp_c))
+    pao2_alveolar = float(
+        rbc.alveolar_po2(
+            barometric_pressure_mmhg=pb_mmhg,
+            paco2_mmhg=state.pco2,
+            ph2o_mmhg=ph2o_mmhg,
+            clip_zero=True,
+        )
+    )
+    po2_arterial = float(rbc.arterial_po2_from_alveolar(pao2_alveolar))
+
+    base_res = rbc.wagner_vo2max(
+        cardiac_output_l_min=cardiac_output_l_min,
+        dmo2_ml_min_mmhg=dmo2_ml_min_mmhg,
+        po2_arterial=art_po2_sea,
+        state=STANDARD_STATE,
+        po2_mito=po2_mito,
+        method=method,
+        body_mass_kg=body_mass_kg,
+    )
+    cur_res = rbc.wagner_vo2max(
+        cardiac_output_l_min=cardiac_output_l_min,
+        dmo2_ml_min_mmhg=dmo2_ml_min_mmhg,
+        po2_arterial=po2_arterial,
+        state=state,
+        po2_mito=po2_mito,
+        method=method,
+        body_mass_kg=body_mass_kg,
+    )
+
+    results_map = {"Baseline (Sea Level)": base_res, "Current": cur_res}
+    fig_plotly = rbc.plot_wagner_diagram(
+        results_map,
+        backend="plotly",
+        vo2_unit="l_min",
+        title="Wagner Convective-Diffusive O2 Transport Diagram",
+    )
+    fig_mpl, _ = rbc.plot_wagner_diagram(
+        results_map,
+        backend="matplotlib",
+        vo2_unit="l_min",
+        title="Wagner Convective-Diffusive O2 Transport Diagram",
+    )
+
+    return {
+        "pb_mmhg": pb_mmhg,
+        "pao2_alveolar": pao2_alveolar,
+        "po2_arterial": po2_arterial,
+        "base_result": base_res,
+        "cur_result": cur_res,
+        "fig_plotly": fig_plotly,
+        "svg_bytes": _render_svg_bytes(fig_mpl),
     }
 
 
@@ -248,10 +651,8 @@ def main() -> None:
 
         model_choice: ModelName = st.radio(
             "Dissociation Model",
-            options=["dash", "hill"],
-            format_func=lambda m: (
-                "Dash & Bassingthwaighte (2016)" if m == "dash" else "Hill Equation"
-            ),
+            options=["dash", "hill", "severinghaus", "kelman", "adair"],
+            format_func=lambda m: MODEL_LABELS[m],
         )
 
         st.subheader("Allosteric & Blood Parameters")
@@ -305,6 +706,37 @@ def main() -> None:
             step=0.5,
         )
 
+        st.subheader("Dyshemoglobins & HbF")
+        cohb_pct = st.slider(
+            "COHb (%)",
+            min_value=0.0,
+            max_value=50.0,
+            value=float(preset.f_cohb * 100.0),
+            step=0.5,
+        )
+        methb_pct = st.slider(
+            "MetHb (%)",
+            min_value=0.0,
+            max_value=50.0,
+            value=float(preset.f_methb * 100.0),
+            step=0.5,
+        )
+        hbf_pct = st.slider(
+            "HbF (%)",
+            min_value=0.0,
+            max_value=100.0,
+            value=float(preset.f_hbf * 100.0),
+            step=1.0,
+        )
+        f_cohb, f_methb, f_hbf, was_clamped = _clamp_hb_fractions(
+            cohb_pct, methb_pct, hbf_pct
+        )
+        if was_clamped:
+            st.warning(
+                "COHb + MetHb + HbF exceeds 100%; HbF was clamped to "
+                f"{f_hbf * 100.0:.1f}%."
+            )
+
         hill_p50 = rbc.STANDARD_P50
         hill_n = rbc.STANDARD_HILL_N
         if model_choice == "hill":
@@ -319,13 +751,26 @@ def main() -> None:
         bpg_mm=bpg_mm,
         hb_g_dl=hb_g_dl,
         hct=hct,
+        f_cohb=f_cohb,
+        f_methb=f_methb,
+        f_hbf=f_hbf,
     )
 
-    tab_odc, tab_transport, tab_capillary = st.tabs(
+    (
+        tab_odc,
+        tab_transport,
+        tab_capillary,
+        tab_dyshb,
+        tab_coupled,
+        tab_wagner,
+    ) = st.tabs(
         [
             "1. Oxygen Dissociation Curve",
             "2. Blood Oxygen Transport",
             "3. Capillary Offloading",
+            "4. Dyshemoglobins & Classic Models",
+            "5. Coupled O2-CO2-pH Capillary",
+            "6. Wagner VO2max & Altitude",
         ]
     )
 
@@ -440,6 +885,240 @@ def main() -> None:
             st.metric("End-Capillary PO2", f"{profile.po2_mmhg[-1]:.2f} mmHg")
             st.metric("O2 Unloaded", f"{profile.o2_unloaded_ml_dl:.2f} mL/dL")
             st.metric("Capillary Extraction", f"{profile.extraction_ratio * 100:.1f}%")
+
+    with tab_dyshb:
+        dyshb_res = compute_dyshemoglobin_tab(state)
+        dyshb_res["fig_plotly"].update_layout(height=480)
+
+        col_d_chart, col_d_metrics = st.columns([2, 1], gap="large")
+        with col_d_chart:
+            st.plotly_chart(dyshb_res["fig_plotly"], use_container_width=True)
+        with col_d_metrics:
+            st.subheader("Dyshemoglobin & Co-oximetry")
+            p50_d = dyshb_res["p50_dyshemoglobin"]
+            st.metric(
+                "Apparent P50 (DysHb)",
+                f"{p50_d:.2f} mmHg" if p50_d is not None else "Undefined (100% DysHb)",
+            )
+            st.metric(
+                "Functional Hb",
+                f"{dyshb_res['functional_hb_g_dl']:.2f} g/dL",
+                f"of {state.hb_g_dl:.1f} g/dL total",
+            )
+            st.metric(
+                "Arterial Functional SO2 (100 mmHg)",
+                f"{dyshb_res['so2_art_func']:.1f}%",
+            )
+            st.metric(
+                "Arterial Co-oximetry FO2Hb",
+                f"{dyshb_res['fo2hb_art']:.1f}%",
+            )
+            st.divider()
+            st.download_button(
+                label="Download Classic & DysHb Figure (SVG, 320 DPI)",
+                data=dyshb_res["svg_bytes"],
+                file_name="rbc_oxy_dyshemoglobin_classic.svg",
+                mime="image/svg+xml",
+                use_container_width=True,
+            )
+
+        st.subheader("Classic ODC Model Comparison at Current State")
+        model_names = ["Dash", "Severinghaus", "Kelman", "Adair"]
+        st.table(
+            {
+                "Model": model_names,
+                "P50 (mmHg)": [
+                    f"{dyshb_res['p50_models'][m]:.2f}" for m in model_names
+                ],
+                "SO2 @ 100 mmHg (%)": [
+                    f"{dyshb_res['so2_art_models'][m]:.1f}" for m in model_names
+                ],
+                "SO2 @ 40 mmHg (%)": [
+                    f"{dyshb_res['so2_ven_models'][m]:.1f}" for m in model_names
+                ],
+            }
+        )
+
+    with tab_coupled:
+        c1, c2, c3, c4 = st.columns(4)
+        coupled_po2_art = c1.slider(
+            "Arterial PO2 (mmHg)", 50.0, 120.0, 95.0, 1.0, key="coupled_po2_art"
+        )
+        coupled_po2_tis = c2.slider(
+            "Tissue PO2 (mmHg)", 5.0, 40.0, 20.0, 1.0, key="coupled_po2_tis"
+        )
+        coupled_pco2_tis = c3.slider(
+            "Tissue PCO2 (mmHg)",
+            35.0,
+            90.0,
+            max(46.0, float(state.pco2)),
+            1.0,
+            key="coupled_pco2_tis",
+        )
+        coupled_transit = c4.slider(
+            "Transit Time (s)", 0.20, 2.00, 0.75, 0.05, key="coupled_transit"
+        )
+        b_col, h_col = st.columns(2)
+        bohr_effect = b_col.checkbox("Dynamic Bohr Effect", value=True)
+        haldane_effect = h_col.checkbox("Haldane O2-CO2 Coupling", value=True)
+
+        if coupled_po2_tis > coupled_po2_art:
+            st.warning("Tissue PO2 exceeds arterial PO2; adjust sliders.")
+        elif coupled_pco2_tis < state.pco2:
+            st.warning(
+                "Tissue PCO2 is lower than arterial PCO2; "
+                "increase Tissue PCO2 or lower sidebar PCO2."
+            )
+        else:
+            coupled_res = compute_coupled_capillary_tab(
+                state,
+                po2_arterial=coupled_po2_art,
+                po2_tissue=coupled_po2_tis,
+                pco2_tissue=coupled_pco2_tis,
+                transit_time_s=coupled_transit,
+                bohr_effect=bohr_effect,
+                haldane_effect=haldane_effect,
+            )
+            coupled_res["fig_plotly"].update_layout(height=580)
+            c_prof = coupled_res["profile"]
+
+            st.plotly_chart(coupled_res["fig_plotly"], use_container_width=True)
+
+            cm1, cm2, cm3, cm4 = st.columns(4)
+            cm1.metric("O2 Unloaded", f"{c_prof.o2_unloaded_ml_dl:.2f} mL/dL")
+            cm2.metric("CO2 Loaded", f"{c_prof.co2_loaded_ml_dl:.2f} mL/dL")
+            cm3.metric("Capillary RER", f"{c_prof.respiratory_exchange_ratio:.2f}")
+            cm4.metric(
+                "Haldane Shift (Closed-Buffer)",
+                f"{coupled_res['haldane_closed_buffer']:.3f} mL/dL",
+                f"Isohydric: {coupled_res['haldane_isohydric']:.3f} mL/dL",
+            )
+
+            co2_a = coupled_res["co2_art"]
+            co2_v = coupled_res["co2_ven"]
+            st.subheader("Blood CO2 Speciation (mL CO2 / dL blood)")
+            st.table(
+                {
+                    "Species": [
+                        "Dissolved CO2",
+                        "Bicarbonate (HCO3-)",
+                        "Carbamino-CO2 (HbCO2)",
+                        "Total CO2",
+                    ],
+                    "Arterial Inlet": [
+                        f"{float(co2_a.dissolved_co2):.3f}",
+                        f"{float(co2_a.bicarbonate_co2):.3f}",
+                        f"{float(co2_a.carbamino_co2):.3f}",
+                        f"{float(co2_a.total_co2):.3f}",
+                    ],
+                    "Venous Outlet": [
+                        f"{float(co2_v.dissolved_co2):.3f}",
+                        f"{float(co2_v.bicarbonate_co2):.3f}",
+                        f"{float(co2_v.carbamino_co2):.3f}",
+                        f"{float(co2_v.total_co2):.3f}",
+                    ],
+                }
+            )
+            st.download_button(
+                label="Download Coupled Capillary Figure (SVG, 320 DPI)",
+                data=coupled_res["svg_bytes"],
+                file_name="rbc_oxy_coupled_capillary.svg",
+                mime="image/svg+xml",
+                use_container_width=True,
+            )
+
+    with tab_wagner:
+        w1, w2, w3, w4 = st.columns(4)
+        q_wagner = w1.slider(
+            "Max Cardiac Output (L/min)", 5.0, 35.0, 20.0, 0.5, key="wagner_q"
+        )
+        dmo2 = w2.slider(
+            "Muscle DMO2 (mL/min/mmHg)", 10.0, 140.0, 70.0, 2.0, key="wagner_dmo2"
+        )
+        altitude_m = w3.slider(
+            "Altitude (m)", 0.0, 6000.0, 0.0, 250.0, key="wagner_alt"
+        )
+        po2_mito = w4.slider(
+            "Mitochondrial PO2 (mmHg)", 0.0, 10.0, 0.0, 0.5, key="wagner_pmito"
+        )
+        w5, w6 = st.columns(2)
+        wagner_method: Literal["linear", "bohr"] = w5.radio(
+            "Mean Capillary PO2 Method",
+            options=["linear", "bohr"],
+            format_func=lambda m: (
+                "Linear (Pcap = 2·PvO2)"
+                if m == "linear"
+                else "Bohr-Integrated Capillary"
+            ),
+            horizontal=True,
+        )
+        body_mass_kg = float(
+            w6.number_input(
+                "Body Mass (kg)",
+                min_value=30.0,
+                max_value=150.0,
+                value=70.0,
+                step=1.0,
+            )
+        )
+
+        pb_check = float(rbc.barometric_pressure_altitude(altitude_m))
+        ph2o_check = float(rbc.water_vapor_pressure(state.temp_c))
+        pao2_check = float(
+            rbc.alveolar_po2(
+                barometric_pressure_mmhg=pb_check,
+                paco2_mmhg=state.pco2,
+                ph2o_mmhg=ph2o_check,
+                clip_zero=True,
+            )
+        )
+        po2_art_check = float(rbc.arterial_po2_from_alveolar(pao2_check))
+
+        if po2_art_check <= po2_mito:
+            st.warning(
+                f"Estimated arterial PO2 ({po2_art_check:.1f} mmHg) does not exceed "
+                f"mitochondrial PO2 ({po2_mito:.1f} mmHg); lower altitude or PCO2."
+            )
+        else:
+            wag_res = compute_wagner_tab(
+                state,
+                cardiac_output_l_min=q_wagner,
+                dmo2_ml_min_mmhg=dmo2,
+                altitude_m=altitude_m,
+                po2_mito=po2_mito,
+                method=wagner_method,
+                body_mass_kg=body_mass_kg,
+            )
+            wag_res["fig_plotly"].update_layout(height=500)
+            cur = wag_res["cur_result"]
+            base = wag_res["base_result"]
+
+            col_w_chart, col_w_metrics = st.columns([2, 1], gap="large")
+            with col_w_chart:
+                st.plotly_chart(wag_res["fig_plotly"], use_container_width=True)
+            with col_w_metrics:
+                st.subheader("Wagner Equilibrium")
+                st.metric(
+                    "VO2max (Current)",
+                    f"{cur.vo2max_l_min:.2f} L/min",
+                    f"{cur.vo2max_l_min - base.vo2max_l_min:+.2f} L/min vs. sea level",
+                )
+                if cur.vo2max_ml_kg_min is not None:
+                    st.metric(
+                        "Relative VO2max",
+                        f"{cur.vo2max_ml_kg_min:.1f} mL/kg/min",
+                    )
+                st.metric("Equilibrium PvO2", f"{cur.pvo2_mmhg:.1f} mmHg")
+                st.metric("Barometric Pressure", f"{wag_res['pb_mmhg']:.1f} mmHg")
+                st.metric("Estimated PaO2", f"{wag_res['po2_arterial']:.1f} mmHg")
+                st.divider()
+                st.download_button(
+                    label="Download Wagner Diagram (SVG, 320 DPI)",
+                    data=wag_res["svg_bytes"],
+                    file_name="rbc_oxy_wagner_vo2max.svg",
+                    mime="image/svg+xml",
+                    use_container_width=True,
+                )
 
 
 if __name__ == "__main__":

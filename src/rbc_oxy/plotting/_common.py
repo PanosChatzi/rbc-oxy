@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+from rbc_oxy.capillary.coupled import CoupledCapillaryResult
 from rbc_oxy.capillary.kinetics import CapillaryProfileResult
 from rbc_oxy.constants import (
     STANDARD_HILL_N,
@@ -19,11 +20,20 @@ from rbc_oxy.constants import (
     STANDARD_STATE,
     PhysiologicalState,
 )
+from rbc_oxy.saturation.classic import (
+    p50_adair,
+    p50_kelman,
+    p50_severinghaus,
+    so2_adair,
+    so2_kelman,
+    so2_severinghaus,
+)
 from rbc_oxy.saturation.dash import dash_oxygen_equilibrium
 from rbc_oxy.saturation.hill import so2_hill
+from rbc_oxy.transport.vo2 import WagnerResult
 
 PlotBackend = Literal["matplotlib", "plotly"]
-DissociationModel = Literal["dash", "hill"]
+DissociationModel = Literal["dash", "hill", "severinghaus", "kelman", "adair"]
 
 # Matches the user's R publication palette (black = baseline/control,
 # red = shifted/experimental) with colorblind-safe fallbacks for 3+ curves.
@@ -87,6 +97,31 @@ class ODCShiftData:
     arrow_y: float
 
 
+@dataclass(frozen=True)
+class ODCPanelSpec:
+    """Configuration for a single panel inside a 2x2 ODC comparison grid.
+
+    Attributes
+    ----------
+    shift_data : ODCShiftData
+        Prepared baseline vs. shifted ODC comparison data.
+    tag : str, default=""
+        Panel label tag placed at top-left (e.g., ``"A."``, ``"B."``).
+    title : str, optional
+        Panel title text.
+    show_arrow : bool, default=True
+        Whether to draw the horizontal P50 shift arrow.
+    show_delta_p50 : bool, default=True
+        Whether to annotate P50 and ΔP50 in mmHg.
+    """
+
+    shift_data: ODCShiftData
+    tag: str = ""
+    title: str | None = None
+    show_arrow: bool = True
+    show_delta_p50: bool = True
+
+
 def validate_backend(backend: str) -> PlotBackend:
     """Validate and normalize the requested plotting backend name."""
     normalized = backend.strip().lower()
@@ -101,9 +136,10 @@ def validate_backend(backend: str) -> PlotBackend:
 def validate_model(model: str) -> DissociationModel:
     """Validate and normalize the dissociation model name."""
     normalized = model.strip().lower()
-    if normalized not in ("dash", "hill"):
+    if normalized not in ("dash", "hill", "severinghaus", "kelman", "adair"):
         raise ValueError(
-            f"Unsupported dissociation model {model!r}. Choose 'dash' or 'hill'."
+            f"Unsupported dissociation model {model!r}. Choose from "
+            "'dash', 'hill', 'severinghaus', 'kelman', or 'adair'."
         )
     return normalized  # type: ignore[return-value]
 
@@ -166,7 +202,7 @@ def prepare_odc_curve(
         Physiological conditions for the Dash model (defaults to
         :data:`STANDARD_STATE`). Ignored for ``model="hill"`` unless used
         for labeling.
-    model : {"dash", "hill"}, default "dash"
+    model : {"dash", "hill", "severinghaus", "kelman", "adair"}, default "dash"
         Dissociation model used to compute :math:`S_{\\text{O}_2}(P_{\\text{O}_2})`.
     po2_max : float, default 100.0
         Upper bound of the :math:`P_{\\text{O}_2}` grid in ``mmHg`` (must be > 0).
@@ -216,7 +252,7 @@ def prepare_odc_curve(
         curve_label = (
             label if label is not None else _default_state_label(active_state, 0)
         )
-    else:
+    elif model_norm == "hill":
         p50_val = float(STANDARD_P50 if p50 is None else p50)
         so2 = np.asarray(
             so2_hill(
@@ -230,6 +266,24 @@ def prepare_odc_curve(
         )
         curve_label = (
             label if label is not None else f"Hill (P50={p50_val:.1f} mmHg)"
+        )
+    else:
+        active_state = STANDARD_STATE if state is None else state
+        classic_dispatch: dict[str, tuple[str, Any, Any]] = {
+            "severinghaus": ("Severinghaus", so2_severinghaus, p50_severinghaus),
+            "kelman": ("Kelman", so2_kelman, p50_kelman),
+            "adair": ("Adair", so2_adair, p50_adair),
+        }
+        display_name, so2_fn, p50_fn = classic_dispatch[model_norm]
+        so2 = np.asarray(
+            so2_fn(po2, state=active_state, as_percent=as_percent, **model_kwargs),
+            dtype=np.float64,
+        )
+        p50_val = float(
+            np.asarray(p50_fn(state=active_state, **model_kwargs)).flat[0]
+        )
+        curve_label = (
+            label if label is not None else f"{display_name} (P50={p50_val:.1f} mmHg)"
         )
 
     return ODCCurveData(
@@ -391,11 +445,11 @@ def prepare_odc_shift(
         if shifted is None:
             raise ValueError(
                 "shifted PhysiologicalState must be provided when plotting an "
-                "ODC shift with model='dash'."
+                f"ODC shift with model={model_norm!r}."
             )
         base_curve = prepare_odc_curve(
             state=base_state,
-            model="dash",
+            model=model_norm,
             po2_max=po2_max,
             n_points=n_points,
             as_percent=as_percent,
@@ -407,7 +461,7 @@ def prepare_odc_shift(
         )
         shift_curve = prepare_odc_curve(
             state=shifted,
-            model="dash",
+            model=model_norm,
             po2_max=po2_max,
             n_points=n_points,
             as_percent=as_percent,
@@ -437,3 +491,100 @@ def validate_capillary_profile(
             f"simulate_capillary_offloading(), got {type(profile).__name__}."
         )
     return profile
+
+
+def validate_coupled_capillary(
+    profile: CoupledCapillaryResult,
+) -> CoupledCapillaryResult:
+    """Validate that the supplied object is a :class:`CoupledCapillaryResult`."""
+    if not isinstance(profile, CoupledCapillaryResult):
+        raise TypeError(
+            "profile must be a CoupledCapillaryResult returned by "
+            f"simulate_coupled_capillary(), got {type(profile).__name__}."
+        )
+    return profile
+
+
+def validate_vo2_unit(vo2_unit: str) -> Literal["l_min", "ml_min"]:
+    """Validate and normalize the VO2 display unit (``'l_min'`` or ``'ml_min'``)."""
+    normalized = vo2_unit.strip().lower()
+    if normalized not in ("l_min", "ml_min"):
+        raise ValueError(
+            f"Unsupported vo2_unit {vo2_unit!r}. Choose 'l_min' or 'ml_min'."
+        )
+    return normalized  # type: ignore[return-value]
+
+
+def normalize_odc_panels(
+    panels: Sequence[ODCPanelSpec | ODCShiftData],
+) -> list[ODCPanelSpec]:
+    """Validate 1–4 ODC shift panels and normalize them into :class:`ODCPanelSpec`."""
+    if isinstance(panels, (str, bytes)) or not isinstance(panels, Sequence):
+        raise TypeError(
+            "panels must be a sequence of 1 to 4 ODCShiftData/ODCPanelSpec."
+        )
+    panel_list = list(panels)
+    if not (1 <= len(panel_list) <= 4):
+        raise ValueError(
+            f"panels must contain between 1 and 4 items, got {len(panel_list)}."
+        )
+
+    specs: list[ODCPanelSpec] = []
+    for i, item in enumerate(panel_list):
+        default_tag = f"{chr(65 + i)}."
+        if isinstance(item, ODCPanelSpec):
+            specs.append(
+                ODCPanelSpec(
+                    shift_data=item.shift_data,
+                    tag=item.tag if item.tag else default_tag,
+                    title=item.title,
+                    show_arrow=item.show_arrow,
+                    show_delta_p50=item.show_delta_p50,
+                )
+            )
+        elif isinstance(item, ODCShiftData):
+            specs.append(ODCPanelSpec(shift_data=item, tag=default_tag))
+        else:
+            raise TypeError(
+                "Each panel must be an ODCPanelSpec or ODCShiftData, "
+                f"got {type(item).__name__}."
+            )
+    return specs
+
+
+def normalize_wagner_results(
+    results: WagnerResult | Sequence[WagnerResult] | Mapping[str, WagnerResult],
+) -> list[tuple[str, WagnerResult]]:
+    """Normalize a WagnerResult, sequence, or mapping into label/result pairs."""
+    if isinstance(results, WagnerResult):
+        return [(f"Wagner ({results.method})", results)]
+
+    if isinstance(results, Mapping):
+        if len(results) == 0:
+            raise ValueError("results mapping must contain at least one WagnerResult.")
+        out: list[tuple[str, WagnerResult]] = []
+        for k, v in results.items():
+            if not isinstance(v, WagnerResult):
+                raise TypeError(
+                    f"All entries must be WagnerResult, got {type(v).__name__}."
+                )
+            out.append((str(k), v))
+        return out
+
+    if isinstance(results, Sequence) and not isinstance(results, (str, bytes)):
+        res_list = list(results)
+        if len(res_list) == 0:
+            raise ValueError("results sequence must contain at least one WagnerResult.")
+        out_seq: list[tuple[str, WagnerResult]] = []
+        for i, item in enumerate(res_list):
+            if not isinstance(item, WagnerResult):
+                raise TypeError(
+                    f"All entries must be WagnerResult, got {type(item).__name__}."
+                )
+            out_seq.append((f"Condition {i + 1} ({item.method})", item))
+        return out_seq
+
+    raise TypeError(
+        "results must be a WagnerResult, sequence of WagnerResult, or mapping of "
+        f"label -> WagnerResult, got {type(results).__name__}."
+    )

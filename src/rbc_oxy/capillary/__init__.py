@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from rbc_oxy.capillary.coupled import (
+    CoupledCapillaryResult,
+    simulate_coupled_capillary,
+)
 from rbc_oxy.capillary.kinetics import (
     CapillaryProfileResult,
     simulate_capillary_offloading,
@@ -18,4 +22,6 @@ __all__ = [
     "transit_time_from_volume_flow",
     "CapillaryProfileResult",
     "simulate_capillary_offloading",
+    "CoupledCapillaryResult",
+    "simulate_coupled_capillary",
 ]

@@ -5,7 +5,7 @@ Companion Python package to the R package [`erythrocyte-oxygen-metabolism`](http
 - **GitHub Repo**: `PanosChatzi/rbc-oxy`
 - **PyPI Package**: `rbc-oxy`
 - **Python Import**: `import rbc_oxy`
-- **Core Models**: Hill equation + Dash & Bassingthwaighte (2004, 2010)
+- **Core Models**: Hill + Dash & Bassingthwaighte (2004, 2010, 2016) + Severinghaus (1979) + Kelman (1966) + Adair (1925) + Wagner (1996) $\dot{V}\text{O}_{2\max}$
 - **Plotting Backends**: Matplotlib (publication figures) + Plotly (interactive web app)
 
 ---
@@ -14,11 +14,17 @@ Companion Python package to the R package [`erythrocyte-oxygen-metabolism`](http
 
 | Phase | Name | Status |
 | :--- | :--- | :--- |
-| **Phase 1** | Foundation, Constants & Hill Model | Completed |
-| **Phase 2** | Dash & Bassingthwaighte Model + Numerical Solvers | Completed |
-| **Phase 3** | Blood Oxygen Transport Capacity & Capillary Transit | Completed |
-| **Phase 4** | Dual-Backend Plotting Engine (Matplotlib + Plotly) | Completed |
-| **Phase 5** | R-Parity Validation, Interactive Streamlit App & Packaging | Completed |
+| **Phase 1** | Foundation, Constants & Hill Model (`v0.1`) | Completed |
+| **Phase 2** | Dash & Bassingthwaighte Model + Numerical Solvers (`v0.1`) | Completed |
+| **Phase 3** | Blood Oxygen Transport Capacity & Capillary Transit (`v0.1`) | Completed |
+| **Phase 4** | Dual-Backend Plotting Engine (Matplotlib + Plotly) (`v0.1`) | Completed |
+| **Phase 5** | R-Parity Validation, Interactive Streamlit App & Packaging (`v0.1.1`) | Completed |
+| **Phase 6** | Dyshemoglobins & Hb Variants ($\text{COHb}$, $\text{MetHb}$, $\text{HbF}$) (`v0.2`) | Completed |
+| **Phase 7** | Classic & Clinical ODC Models (Severinghaus, Kelman, Adair) (`v0.2`) | Completed |
+| **Phase 8** | Full $\text{CO}_2$ Transport, Haldane Effect & Coupled Bohr–Haldane Capillary (`v0.2`) | Completed |
+| **Phase 9** | Systemic $\text{O}_2$ Cascade: Alveolar $P_A\text{O}_2$, Fick $\dot{V}\text{O}_2$ & Wagner $\dot{V}\text{O}_{2\max}$ (`v0.2`) | Completed |
+| **Phase 10** | Dual-Backend `v0.2` Plotting (2×2 Panel, Wagner Diagram, Coupled Capillary) & Streamlit Upgrade (`v0.2`) | Completed |
+| **Phase 11** | Documentation, Verification, `v0.2.0` Release & PyPI Trusted Publishing (`v0.2`) | Completed |
 
 ---
 
@@ -83,15 +89,60 @@ Companion Python package to the R package [`erythrocyte-oxygen-metabolism`](http
 
 ---
 
-## Future Roadmap (`v0.2` & Ecosystem Architecture)
+## Milestone B: `rbc-oxy v0.2` — Mechanistic Blood-to-Muscle Transport
 
-Ideas saved for future planning sessions:
+Full mechanistic expansion from alveolar gas ($P_A\text{O}_2$) → erythrocyte hemoglobin/$\text{CO}_2$/dyshemoglobin biophysics → coupled Bohr–Haldane capillary offloading → systemic Fick $\dot{V}\text{O}_2$ & Wagner convective–diffusive $\dot{V}\text{O}_{2\max}$.
 
-- **`rbc-oxy v0.2` (Blood-Gas & Microvascular Transport)**:
-  - Classic/clinical ODC models: Severinghaus (1979), Kelman (1966), and Adair (1925) 4-step binding.
-  - Full $\text{CO}_2$ transport & Haldane effect (Dash & Bassingthwaighte 2010/2016) coupled with $\text{O}_2$ saturation.
-  - Dyshemoglobins & variants ($\text{COHb}$, $\text{MetHb}$, $\text{HbF}$).
-  - Coupled Bohr–Haldane capillary offloading + 2×2 publication panel figure helper (`odc_panel.svg`).
+### Phase 6: Dyshemoglobins & Hemoglobin Variants ($\text{COHb}$, $\text{MetHb}$, $\text{HbF}$)
+- [x] **6.1** Extend `PhysiologicalState` in `src/rbc_oxy/constants.py` with backward-compatible defaults (`f_cohb=0.0`, `f_methb=0.0`, `f_hbf=0.0`, finite/sum-to-$\le 1$ validation) plus `functional_hb_g_dl` and `f_hba` properties.
+- [x] **6.2** Implement `src/rbc_oxy/saturation/dyshemoglobin.py`:
+  - Distinct co-oximetry semantics: `functional_so2` vs. `fractional_fo2hb` (`DyshemoglobinResult`).
+  - Haldane–Douglas / Darling–Roughton leftward ODC shift for $\text{COHb}$ & $\text{MetHb}$.
+  - Fetal hemoglobin ($\text{HbF}$) lower $P_{50}$ (~19 mmHg) & blunted 2,3-BPG sensitivity in HbA/HbF mixtures.
+- [x] **6.3** Update `src/rbc_oxy/transport/capacity.py` so `bound_oxygen()` / `blood_oxygen_content()` respect `state.functional_hb_g_dl` when `state` is supplied (and tidy the stale R `compute_oxygen_delivery` docstring note).
+- [x] **6.4** Write comprehensive unit tests (`tests/test_dyshemoglobin.py`) covering landmarks, co-oximetry identities, MetHb/COHb left-shift monotonicity, HbF BPG insensitivity, vectorization, and `NaN`/`inf`/bounds checks; run `pytest` + `ruff`.
+
+### Phase 7: Classic & Clinical ODC Models (Severinghaus, Kelman, Adair)
+- [x] **7.1** Implement `src/rbc_oxy/saturation/classic.py`:
+  - `so2_severinghaus()` & `po2_severinghaus()` (Severinghaus 1979 equation + optional pH / temperature / base-excess virtual $P_{\text{O}_2}$ shift).
+  - `so2_kelman()` & `po2_kelman()` (Kelman 1966 7-parameter rational polynomial + virtual $P_{\text{O}_2}$ pH/$P_{\text{CO}_2}$/$T$ adjustment).
+  - `so2_adair()`, `po2_adair()`, & `p50_adair()` (Adair 1925 4-step sequential binding with published human adult standard constants $a_1..a_4$ + custom override).
+- [x] **7.2** Export all classic ODC functions from `rbc_oxy.saturation` and top-level `rbc_oxy`.
+- [x] **7.3** Write unit tests (`tests/test_classic_odc.py`) cross-validating against Severinghaus (1979) Table 1, Kelman (1966) landmarks, exact roundtrips, broadcasting, and invalid inputs; run `pytest` + `ruff`.
+
+### Phase 8: Full $\text{CO}_2$ Transport, Haldane Effect & Coupled Bohr–Haldane Capillary Offloading
+- [x] **8.1** Implement `src/rbc_oxy/transport/co2.py` (Dash & Bassingthwaighte 2010/2016):
+  - `shbco2_dash()` (carbamino-Hb saturation coupled to $S_{\text{HbO}_2}$), `dissolved_co2_dash()`, `bicarbonate_dash()`, `carbamino_co2_dash()`, `blood_co2_content_dash()` (`CO2TransportResult`), and `haldane_shift()`.
+- [x] **8.2** Implement `src/rbc_oxy/capillary/coupled.py`:
+  - `simulate_coupled_capillary()` & `CoupledCapillaryResult` integrating coupled $P_{\text{O}_2}(t)$, $P_{\text{CO}_2}(t)$, and dynamic $\text{pH}(t)$ along capillary transit (in-transit Bohr + Haldane effects), keeping `simulate_capillary_offloading()` 100% backward-compatible.
+- [x] **8.3** Write unit tests (`tests/test_co2_transport.py`, `tests/test_coupled_capillary.py`) covering arterial/venous $\text{CO}_2$ compartment proportions (~5–7% dissolved, ~85–90% $\text{HCO}_3^-$, ~5–10% carbamino), Haldane shift sign/magnitude, coupled Bohr enhancement of $\text{O}_2$ unloading, mass conservation, and edge cases; run `pytest` + `ruff`.
+
+### Phase 9: Systemic $\text{O}_2$ Cascade — Alveolar $P_A\text{O}_2$, Fick $\dot{V}\text{O}_2$ & Wagner $\dot{V}\text{O}_{2\max}$
+- [x] **9.1** Implement `src/rbc_oxy/transport/alveolar.py`:
+  - `barometric_pressure_altitude()` (ISA/West altitude pressure), `alveolar_po2()` (Alveolar Gas Equation $P_A\text{O}_2$), and `arterial_po2_from_alveolar()` ($A\text{-}a$ gradient helper).
+- [x] **9.2** Implement `src/rbc_oxy/transport/vo2.py`:
+  - `vo2_fick()` and `fick_from_states()` (absolute `mL O2 / min` & relative `mL/kg/min`).
+  - `wagner_vo2max()` & `WagnerResult` solving convective Fick delivery $\dot{V}\text{O}_2 = \dot{Q}(C_a\text{O}_2 - C_v\text{O}_2)$ against diffusive conductance $\dot{V}\text{O}_2 = D_M\text{O}_2(\bar{P}_{\text{cap}}\text{O}_2 - P_{\text{mito}}\text{O}_2)$ with both `method="linear"` (classic Wagner $k \cdot P_v\text{O}_2$) and `method="bohr"` (exact Bohr-integrated mean capillary $P_{\text{O}_2}$).
+- [x] **9.3** Write unit tests (`tests/test_alveolar.py`, `tests/test_vo2_wagner.py`) validating sea-level/altitude $P_A\text{O}_2$, Fick conservation, Wagner $\dot{V}\text{O}_{2\max}$ directional sensitivities ($\uparrow \dot{Q}$, $\uparrow D_M\text{O}_2$, $\uparrow \text{Hb}$, hypoxia, MetHb, Bohr $P_{50}$ shift), and linear vs. Bohr consistency; run `pytest` + `ruff`.
+
+### Phase 10: Dual-Backend `v0.2` Plotting & Streamlit Explorer Upgrade
+- [x] **10.1** Extend `plot_odc()` to accept `model="severinghaus" | "kelman" | "adair"` in addition to `"dash"` and `"hill"`.
+- [x] **10.2** Add dual-backend (Matplotlib + Plotly) helpers in `src/rbc_oxy/plotting/`:
+  - `plot_odc_panel()` (2×2 publication panel with `A.`–`D.` tags, $P_{50}$ drop-lines, shift arrows, 320 DPI SVG export).
+  - `plot_wagner_diagram()` (convective curve, diffusive line, intersection marker, and multi-condition overlays).
+  - `plot_coupled_capillary()` ($P_{\text{O}_2}$, $P_{\text{CO}_2}$, $\text{pH}$, and $S_{\text{O}_2}$ along capillary transit).
+- [x] **10.3** Upgrade `src/rbc_oxy/app/streamlit_app.py` with interactive tabs for Classic ODC & Dyshemoglobins, $\text{CO}_2$ / Haldane Effect & Coupled Capillary, and Wagner $\dot{V}\text{O}_{2\max}$ Explorer.
+- [x] **10.4** Add smoke/unit tests (`tests/test_plotting.py`, `tests/test_streamlit_app.py`) and verify optional-dependency isolation; run `pytest` + `ruff`.
+
+### Phase 11: Documentation, Verification & `v0.2.0` Release
+- [x] **11.1** Update `README.md`, add `notebooks/v02_wagner_bohr_haldane.ipynb`, and update `CITATION.cff` (`0.2.0`).
+- [x] **11.2** Run full test suite (`pytest -v`: 198/198 passing), linter (`ruff check src tests`), R-parity verification, notebook cell verification, and clean `uv build` (`rbc_oxy-0.2.0-py3-none-any.whl` + `rbc_oxy-0.2.0.tar.gz`).
+- [x] **11.3** Bump version to `0.2.0` in `pyproject.toml`, `src/rbc_oxy/__init__.py`, and `CITATION.cff`; ready for user-approved `git commit` / `git tag v0.2.0` / `git push` & PyPI Trusted Publishing release.
+
+---
+
+## Future Ecosystem Architecture (`v0.3+` & Separate Metabolic Repo)
+
 - **Separate Repository (Erythrocyte Glycolysis & Coupled Muscle Bioenergetics)**:
   - Keep metabolic ODE networks (RBC glycolysis / Rapoport–Luebering shunt / pentose phosphate pathway + skeletal muscle PCr–CK, glycolysis, and oxidative phosphorylation) in a dedicated repository that imports `rbc-oxy` via `pip install rbc-oxy` to couple dynamic intracellular 2,3-BPG and $\text{pH}_{\text{rbc}}$ to capillary $\text{O}_2$ offloading.
 

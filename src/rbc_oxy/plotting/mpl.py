@@ -8,20 +8,27 @@ spines, zero axis padding on ``[0, 100]`` ODC panels, dashed vertical
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from rbc_oxy.capillary.coupled import CoupledCapillaryResult
 from rbc_oxy.capillary.kinetics import CapillaryProfileResult
 from rbc_oxy.plotting._common import (
     DEFAULT_PALETTE,
     ODCCurveData,
+    ODCPanelSpec,
     ODCShiftData,
+    normalize_odc_panels,
+    normalize_wagner_results,
     require_matplotlib,
     validate_capillary_profile,
+    validate_coupled_capillary,
+    validate_vo2_unit,
 )
+from rbc_oxy.transport.vo2 import WagnerResult
 
 _MPL_LINESTYLES: dict[str, str] = {
     "solid": "-",
@@ -324,6 +331,333 @@ def plot_capillary_profile_mpl(
 
     fig.tight_layout()
     return fig, ax
+
+
+def plot_odc_panel_mpl(
+    panels: Sequence[ODCPanelSpec | ODCShiftData],
+    *,
+    figsize: tuple[float, float] = (10.5, 7.5),
+    show_p50: bool = True,
+    show_legend: bool = True,
+    as_percent: bool = True,
+    po2_max: float = 100.0,
+    suptitle: str | None = None,
+    grid: bool = False,
+) -> tuple[Any, Any]:
+    """Render a 2x2 publication panel grid of ODC shifts in Matplotlib.
+
+    Returns
+    -------
+    tuple[Figure, ndarray[Axes]]
+        The Matplotlib figure and 2x2 array of Axes objects.
+    """
+    specs = normalize_odc_panels(panels)
+    plt = require_matplotlib()
+    fig, axes = plt.subplots(2, 2, figsize=figsize)
+    flat_axes = axes.ravel()
+
+    for idx, spec in enumerate(specs):
+        ax = flat_axes[idx]
+        plot_odc_shift_mpl(
+            spec.shift_data,
+            ax=ax,
+            show_p50=show_p50,
+            show_arrow=spec.show_arrow,
+            show_delta_p50=spec.show_delta_p50,
+            show_legend=show_legend,
+            as_percent=as_percent,
+            po2_max=po2_max,
+            title=spec.title,
+            grid=grid,
+        )
+        if spec.tag:
+            ax.text(
+                -0.12,
+                1.05,
+                spec.tag,
+                transform=ax.transAxes,
+                fontsize=13,
+                fontweight="bold",
+                color="black",
+                va="bottom",
+                ha="left",
+            )
+
+    for unused in range(len(specs), 4):
+        flat_axes[unused].set_visible(False)
+
+    if suptitle:
+        fig.suptitle(suptitle, fontsize=14, fontweight="bold", color="black")
+        fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.96))
+    else:
+        fig.tight_layout()
+    return fig, axes
+
+
+def plot_wagner_diagram_mpl(
+    results: WagnerResult | Sequence[WagnerResult] | Mapping[str, WagnerResult],
+    *,
+    vo2_unit: str = "l_min",
+    show_intersection: bool = True,
+    show_annotations: bool = True,
+    show_legend: bool = True,
+    colors: Sequence[str] | None = None,
+    title: str | None = None,
+    grid: bool = False,
+    ax: Any | None = None,
+    figsize: tuple[float, float] = (7.5, 4.8),
+) -> tuple[Any, Any]:
+    """Render a Wagner (1996) convective-diffusive O2 transport diagram.
+
+    Plots convective O2 delivery curves (solid) and diffusive O2 transfer lines
+    (dashed) against venous/capillary PO2 (mmHg) with equilibrium VO2max
+    intersection markers.
+
+    Returns
+    -------
+    tuple[Figure, Axes]
+        The Matplotlib figure and axes objects.
+    """
+    labeled = normalize_wagner_results(results)
+    unit_norm = validate_vo2_unit(vo2_unit)
+    scale = 1.0 / 1000.0 if unit_norm == "l_min" else 1.0
+    ylabel = "VO2 (L O2 / min)" if unit_norm == "l_min" else "VO2 (mL O2 / min)"
+
+    plt = require_matplotlib()
+    if ax is None:
+        fig, ax = plt.subplots(figsize=figsize)
+    else:
+        fig = ax.figure
+
+    palette = tuple(colors) if colors is not None else DEFAULT_PALETTE
+    max_po2 = 0.0
+    max_y = 0.0
+
+    for i, (label, res) in enumerate(labeled):
+        color = palette[i % len(palette)]
+        conv_y = res.convective_vo2_ml_min * scale
+        diff_y = res.diffusive_vo2_ml_min * scale
+
+        ax.plot(
+            res.pvo2_grid_mmhg,
+            conv_y,
+            color=color,
+            linestyle="-",
+            linewidth=2.0,
+            label=f"{label} (Convective)",
+        )
+        ax.plot(
+            res.pvo2_grid_mmhg,
+            diff_y,
+            color=color,
+            linestyle="--",
+            linewidth=2.0,
+            label=f"{label} (Diffusive)",
+        )
+
+        vo2_star = res.vo2max_ml_min * scale
+        if show_intersection:
+            ax.scatter(
+                [res.pvo2_mmhg],
+                [vo2_star],
+                color=color,
+                s=48,
+                zorder=5,
+            )
+            if show_annotations:
+                ax.annotate(
+                    f"VO2max={vo2_star:.2f}, PvO2={res.pvo2_mmhg:.1f}",
+                    xy=(res.pvo2_mmhg, vo2_star),
+                    xytext=(6, 8),
+                    textcoords="offset points",
+                    fontsize=9.0,
+                    fontweight="bold",
+                    color=color,
+                )
+
+        max_po2 = max(max_po2, float(np.max(res.pvo2_grid_mmhg)))
+        max_y = max(max_y, float(np.max(conv_y)), float(np.max(diff_y)), vo2_star)
+
+    _apply_journal_style(
+        ax,
+        xlabel="Venous / capillary PO2 (mmHg)",
+        ylabel=ylabel,
+        title=title,
+        grid=grid,
+    )
+    ax.set_xlim(0.0, max_po2 if max_po2 > 0.0 else 100.0)
+    ax.set_ylim(0.0, max_y * 1.12 if max_y > 0.0 else 1.0)
+
+    if show_legend:
+        ax.legend(frameon=False, loc="upper right", fontsize=9.0)
+
+    fig.tight_layout()
+    return fig, ax
+
+
+def plot_coupled_capillary_mpl(
+    profile: CoupledCapillaryResult,
+    *,
+    as_percent: bool = True,
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool = False,
+    figsize: tuple[float, float] = (10.0, 6.5),
+) -> tuple[Any, Any]:
+    """Render a 2x2 coupled O2-CO2-pH capillary transit figure in Matplotlib.
+
+    Returns
+    -------
+    tuple[Figure, ndarray[Axes]]
+        The Matplotlib figure and 2x2 array of primary Axes objects.
+    """
+    validate_coupled_capillary(profile)
+    plt = require_matplotlib()
+    fig, axes = plt.subplots(2, 2, figsize=figsize)
+
+    x = profile.fractional_distance
+    c0, c1 = DEFAULT_PALETTE[0], DEFAULT_PALETTE[1]
+    c2, c3 = DEFAULT_PALETTE[2], DEFAULT_PALETTE[3]
+
+    # [0, 0]: PO2 and PCO2 (mmHg)
+    ax00 = axes[0, 0]
+    ax00.plot(x, profile.po2_mmhg, color=c0, linewidth=2.0, label="PO2 (mmHg)")
+    ax00.plot(
+        x,
+        profile.pco2_mmhg,
+        color=c1,
+        linestyle="--",
+        linewidth=2.0,
+        label="PCO2 (mmHg)",
+    )
+    _apply_journal_style(
+        ax00,
+        xlabel="Normalized capillary position (x / L)",
+        ylabel="Partial pressure (mmHg)",
+        title="Gas Partial Pressures",
+        grid=grid,
+    )
+    ax00.set_xlim(0.0, 1.0)
+    ax00.set_ylim(bottom=0.0)
+    if show_legend:
+        ax00.legend(frameon=False, loc="best", fontsize=9.5)
+
+    # [0, 1]: SO2 and SHbCO2 (% or fraction)
+    ax01 = axes[0, 1]
+    scale = 100.0 if as_percent else 1.0
+    sat_unit = "%" if as_percent else "fraction"
+    ax01.plot(
+        x, profile.so2 * scale, color=c0, linewidth=2.0, label=f"SO2 ({sat_unit})"
+    )
+    ax01.plot(
+        x,
+        profile.shbco2 * scale,
+        color=c1,
+        linestyle="--",
+        linewidth=2.0,
+        label=f"SHbCO2 ({sat_unit})",
+    )
+    _apply_journal_style(
+        ax01,
+        xlabel="Normalized capillary position (x / L)",
+        ylabel=f"Hemoglobin saturation ({sat_unit})",
+        title="Hemoglobin O2 & Carbamino Saturation",
+        grid=grid,
+    )
+    ax01.set_xlim(0.0, 1.0)
+    ax01.set_ylim(0.0, 100.0 if as_percent else 1.0)
+    if show_legend:
+        ax01.legend(frameon=False, loc="best", fontsize=9.5)
+
+    # [1, 0]: Dynamic plasma pH (left) & P50 (right twin)
+    ax10 = axes[1, 0]
+    ln_ph = ax10.plot(
+        x, profile.ph_plasma, color=c2, linewidth=2.0, label="Plasma pH"
+    )
+    _apply_journal_style(
+        ax10,
+        xlabel="Normalized capillary position (x / L)",
+        ylabel="Plasma pH",
+        title="Bohr Shift & Acid-Base Profile",
+        grid=grid,
+    )
+    ax10.set_xlim(0.0, 1.0)
+
+    ax10_r = ax10.twinx()
+    ln_p50 = ax10_r.plot(
+        x, profile.p50_mmhg, color=c1, linestyle="--", linewidth=2.0, label="P50 (mmHg)"
+    )
+    ax10_r.spines["top"].set_visible(False)
+    ax10_r.spines["right"].set_color(c1)
+    ax10_r.spines["right"].set_linewidth(0.8)
+    ax10_r.tick_params(axis="y", colors=c1, labelsize=11, width=0.8)
+    ax10_r.set_ylabel(
+        "P50 (mmHg)", fontsize=12, fontweight="bold", color=c1, labelpad=6
+    )
+    if show_legend:
+        lines = ln_ph + ln_p50
+        ax10.legend(
+            lines,
+            [ln.get_label() for ln in lines],
+            frameon=False,
+            loc="best",
+            fontsize=9.5,
+        )
+
+    # [1, 1]: Blood O2 content (left) & CO2 content (right twin)
+    ax11 = axes[1, 1]
+    ln_o2 = ax11.plot(
+        x,
+        profile.o2_content_ml_dl,
+        color=c0,
+        linewidth=2.0,
+        label="O2 content (mL O2/dL)",
+    )
+    _apply_journal_style(
+        ax11,
+        xlabel="Normalized capillary position (x / L)",
+        ylabel="Blood O2 content (mL O2 / dL)",
+        title="Total Blood Gas Contents",
+        grid=grid,
+    )
+    ax11.set_xlim(0.0, 1.0)
+
+    ax11_r = ax11.twinx()
+    ln_co2 = ax11_r.plot(
+        x,
+        profile.co2_content_ml_dl,
+        color=c3,
+        linestyle="--",
+        linewidth=2.0,
+        label="CO2 content (mL CO2/dL)",
+    )
+    ax11_r.spines["top"].set_visible(False)
+    ax11_r.spines["right"].set_color(c3)
+    ax11_r.spines["right"].set_linewidth(0.8)
+    ax11_r.tick_params(axis="y", colors=c3, labelsize=11, width=0.8)
+    ax11_r.set_ylabel(
+        "Blood CO2 content (mL CO2 / dL)",
+        fontsize=12,
+        fontweight="bold",
+        color=c3,
+        labelpad=6,
+    )
+    if show_legend:
+        lines = ln_o2 + ln_co2
+        ax11.legend(
+            lines,
+            [ln.get_label() for ln in lines],
+            frameon=False,
+            loc="best",
+            fontsize=9.5,
+        )
+
+    if title:
+        fig.suptitle(title, fontsize=14, fontweight="bold", color="black")
+        fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.96))
+    else:
+        fig.tight_layout()
+    return fig, axes
 
 
 def save_publication_figure(

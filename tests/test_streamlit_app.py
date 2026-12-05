@@ -1,4 +1,4 @@
-"""End-to-end tests for all three tabs of the Streamlit explorer app."""
+"""End-to-end tests for all six tabs of the Streamlit explorer app."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ import rbc_oxy as rbc
 pytest.importorskip("streamlit")
 
 
-@pytest.mark.parametrize("model_choice", ["dash", "hill"])
+@pytest.mark.parametrize(
+    "model_choice", ["dash", "hill", "severinghaus", "kelman", "adair"]
+)
 def test_all_streamlit_tabs_execute_cleanly(model_choice: str) -> None:
     from rbc_oxy.app import streamlit_app
 
@@ -69,3 +71,105 @@ def test_all_presets_valid_in_dash() -> None:
     for name, state in streamlit_app.PRESETS.items():
         p50 = float(rbc.p50_dash(state=state))
         assert 15.0 < p50 < 45.0, f"Unexpected P50 for preset {name}: {p50}"
+
+
+def test_clamp_hb_fractions() -> None:
+    from rbc_oxy.app import streamlit_app
+
+    f_co, f_met, f_hbf, clamped = streamlit_app._clamp_hb_fractions(10.0, 15.0, 30.0)
+    assert not clamped
+    assert f_co == pytest.approx(0.10)
+    assert f_met == pytest.approx(0.15)
+    assert f_hbf == pytest.approx(0.30)
+
+    f_co2, f_met2, f_hbf2, clamped2 = streamlit_app._clamp_hb_fractions(
+        40.0, 30.0, 80.0
+    )
+    assert clamped2
+    assert f_co2 == pytest.approx(0.40)
+    assert f_met2 == pytest.approx(0.30)
+    assert f_hbf2 == pytest.approx(0.30)
+    assert f_co2 + f_met2 + f_hbf2 == pytest.approx(1.0)
+
+
+def test_dyshemoglobin_tab_with_variants() -> None:
+    from rbc_oxy.app import streamlit_app
+
+    state = rbc.PhysiologicalState(f_cohb=0.10, f_methb=0.15, f_hbf=0.20)
+    res = streamlit_app.compute_dyshemoglobin_tab(state)
+
+    assert set(res["p50_models"].keys()) == {"Dash", "Severinghaus", "Kelman", "Adair"}
+    for name, p50_val in res["p50_models"].items():
+        assert 20.0 < p50_val < 35.0, f"Unexpected P50 for {name}: {p50_val}"
+
+    assert res["p50_dyshemoglobin"] is not None
+    assert 0.0 < res["p50_dyshemoglobin"] < res["p50_models"]["Dash"]
+    assert res["functional_hb_g_dl"] == pytest.approx(state.hb_g_dl * 0.75)
+    assert res["so2_art_func"] > res["fo2hb_art"] > 0.0
+    assert len(res["fig_plotly"].data) == 7
+    assert res["svg_bytes"].startswith(b"<?xml") or b"<svg" in res["svg_bytes"]
+
+    # Boundary: 100% dyshemoglobin (COHb=50%, MetHb=50%) does not raise
+    all_dys_state = rbc.PhysiologicalState(f_cohb=0.50, f_methb=0.50)
+    all_dys_res = streamlit_app.compute_dyshemoglobin_tab(all_dys_state)
+    assert all_dys_res["p50_dyshemoglobin"] is None
+    assert all_dys_res["functional_hb_g_dl"] == pytest.approx(0.0)
+
+
+def test_coupled_capillary_tab() -> None:
+    from rbc_oxy.app import streamlit_app
+
+    state = streamlit_app.PRESETS["Standard Rest"]
+    res = streamlit_app.compute_coupled_capillary_tab(
+        state,
+        po2_arterial=95.0,
+        po2_tissue=20.0,
+        pco2_tissue=46.0,
+        transit_time_s=0.75,
+        bohr_effect=True,
+        haldane_effect=True,
+    )
+
+    profile = res["profile"]
+    assert profile.o2_unloaded_ml_dl > 0.0
+    assert profile.co2_loaded_ml_dl > 0.0
+    assert 0.5 < profile.respiratory_exchange_ratio < 1.5
+
+    co2_art = res["co2_art"]
+    co2_ven = res["co2_ven"]
+    assert float(co2_ven.total_co2) > float(co2_art.total_co2) > 0.0
+    assert float(co2_art.dissolved_co2) > 0.0
+    assert float(co2_art.bicarbonate_co2) > 0.0
+    assert float(co2_art.carbamino_co2) > 0.0
+
+    assert res["haldane_closed_buffer"] > res["haldane_isohydric"] > 0.0
+    assert len(res["fig_plotly"].data) >= 6
+    assert res["svg_bytes"].startswith(b"<?xml") or b"<svg" in res["svg_bytes"]
+
+
+@pytest.mark.parametrize("method", ["linear", "bohr"])
+def test_wagner_tab_altitude_and_methb(method: str) -> None:
+    from rbc_oxy.app import streamlit_app
+
+    state = rbc.PhysiologicalState(f_methb=0.15)
+    res = streamlit_app.compute_wagner_tab(
+        state,
+        cardiac_output_l_min=20.0,
+        dmo2_ml_min_mmhg=70.0,
+        altitude_m=3000.0,
+        po2_mito=0.0,
+        method=method,  # type: ignore[arg-type]
+        body_mass_kg=70.0,
+    )
+
+    assert res["pb_mmhg"] < 760.0
+    assert 0.0 < res["po2_arterial"] < res["pao2_alveolar"] < 100.0
+
+    base = res["base_result"]
+    cur = res["cur_result"]
+    assert 0.0 < cur.vo2max_l_min < base.vo2max_l_min
+    assert cur.vo2max_ml_kg_min is not None and cur.vo2max_ml_kg_min > 0.0
+    assert 0.0 < cur.pvo2_mmhg < res["po2_arterial"]
+
+    assert len(res["fig_plotly"].data) >= 4
+    assert res["svg_bytes"].startswith(b"<?xml") or b"<svg" in res["svg_bytes"]

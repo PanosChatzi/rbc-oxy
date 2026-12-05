@@ -52,6 +52,33 @@ STANDARD_WATER_PLASMA: float = 0.94
 STANDARD_WATER_RBC: float = 0.65
 
 
+def _resolve_hb(
+    hb_g_dl: ArrayLike | None,
+    state: PhysiologicalState | None,
+) -> ArrayLike:
+    """Resolve Hb concentration (g/dL), defaulting to functional Hb from state."""
+    if hb_g_dl is not None:
+        return hb_g_dl
+    if state is not None:
+        return state.functional_hb_g_dl
+    return STANDARD_HB_G_DL
+
+
+def _check_non_negative(arr: NDArray[np.float64], name: str, unit: str) -> None:
+    """Validate that all array elements are finite and >= 0."""
+    if not np.all(np.isfinite(arr)) or np.any(arr < 0.0):
+        raise ValueError(f"{name} must be finite and non-negative (>= 0 {unit}).")
+
+
+def _check_positive(arr: NDArray[np.float64], name: str, unit: str) -> None:
+    """Validate that all array elements are finite and > 0."""
+    suffix = f" {unit}" if unit else ""
+    if not np.all(np.isfinite(arr)) or np.any(arr <= 0.0):
+        raise ValueError(
+            f"{name} must be finite and strictly positive (> 0{suffix})."
+        )
+
+
 def _prepare_so2_array(
     so2: ArrayLike,
     *,
@@ -61,9 +88,9 @@ def _prepare_so2_array(
     so2_arr, is_scalar = _as_float_array(so2)
     if is_percent:
         so2_arr = so2_arr / 100.0
-    if np.any((so2_arr < 0.0) | (so2_arr > 1.0)):
+    if not np.all(np.isfinite(so2_arr)) or np.any((so2_arr < 0.0) | (so2_arr > 1.0)):
         scale = "[0, 100]" if is_percent else "[0, 1]"
-        raise ValueError(f"so2 must lie within {scale}.")
+        raise ValueError(f"so2 must be finite and lie within {scale}.")
     return so2_arr, is_scalar
 
 
@@ -76,9 +103,10 @@ def dissolved_oxygen(
     Parameters
     ----------
     po2 : float or array_like
-        Partial pressure of oxygen in mmHg (must be >= 0).
+        Partial pressure of oxygen in mmHg (must be finite and >= 0).
     solubility : float or array_like, default=0.0031
-        Bunsen O2 solubility coefficient in mL O2 / dL blood / mmHg (must be > 0).
+        Bunsen O2 solubility coefficient in mL O2 / dL blood / mmHg
+        (must be finite and > 0).
 
     Returns
     -------
@@ -88,10 +116,8 @@ def dissolved_oxygen(
     po2_arr, po2_scalar = _as_float_array(po2)
     sol_arr, sol_scalar = _as_float_array(solubility)
 
-    if np.any(po2_arr < 0.0):
-        raise ValueError("po2 must be non-negative (>= 0 mmHg).")
-    if np.any(sol_arr <= 0.0):
-        raise ValueError("solubility must be strictly positive (> 0).")
+    _check_non_negative(po2_arr, "po2", "mmHg")
+    _check_positive(sol_arr, "solubility", "")
 
     result = np.asarray(sol_arr * po2_arr, dtype=np.float64)
     return _unwrap_if_scalar(result, po2_scalar and sol_scalar)
@@ -112,11 +138,16 @@ def bound_oxygen(
     so2 : float or array_like
         Hemoglobin oxygen saturation in [0, 1] (or [0, 100] if ``is_percent=True``).
     hb_g_dl : float or array_like, optional
-        Blood hemoglobin concentration in g/dL (default 15.0 or ``state.hb_g_dl``).
+        Functional hemoglobin concentration in g/dL. When ``None`` and ``state`` is
+        provided, defaults to ``state.functional_hb_g_dl``
+        (``state.hb_g_dl * (1 - f_cohb - f_methb)``); otherwise defaults to 15.0 g/dL.
+        Passing ``hb_g_dl`` explicitly uses its value directly without dyshemoglobin
+        scaling.
     state : PhysiologicalState, optional
-        Optional physiological parameter bundle supplying default ``hb_g_dl``.
+        Optional physiological parameter bundle supplying default
+        ``functional_hb_g_dl``.
     hufner : float or array_like, default=1.34
-        Hufner's O2-binding constant in mL O2 / g Hb (must be > 0).
+        Hufner's O2-binding constant in mL O2 / g Hb (must be finite and > 0).
     is_percent : bool, default=False
         If True, interpret ``so2`` on a 0–100% scale instead of 0–1 fraction.
 
@@ -125,20 +156,14 @@ def bound_oxygen(
     float or numpy.ndarray
         Hemoglobin-bound oxygen content in mL O2 / dL blood.
     """
-    hb_val: ArrayLike = (
-        hb_g_dl
-        if hb_g_dl is not None
-        else (state.hb_g_dl if state is not None else STANDARD_HB_G_DL)
-    )
+    hb_val = _resolve_hb(hb_g_dl, state)
 
     so2_arr, so2_scalar = _prepare_so2_array(so2, is_percent=is_percent)
     hb_arr, hb_scalar = _as_float_array(hb_val)
     huf_arr, huf_scalar = _as_float_array(hufner)
 
-    if np.any(hb_arr < 0.0):
-        raise ValueError("hb_g_dl must be non-negative (>= 0 g/dL).")
-    if np.any(huf_arr <= 0.0):
-        raise ValueError("hufner must be strictly positive (> 0 mL O2 / g Hb).")
+    _check_non_negative(hb_arr, "hb_g_dl", "g/dL")
+    _check_positive(huf_arr, "hufner", "mL O2 / g Hb")
 
     result = np.asarray(hb_arr * huf_arr * so2_arr, dtype=np.float64)
     return _unwrap_if_scalar(result, so2_scalar and hb_scalar and huf_scalar)
@@ -162,17 +187,22 @@ def blood_oxygen_content(
     Parameters
     ----------
     po2 : float or array_like
-        Partial pressure of oxygen in mmHg (must be >= 0).
+        Partial pressure of oxygen in mmHg (must be finite and >= 0).
     so2 : float or array_like
         Hemoglobin oxygen saturation in [0, 1] (or [0, 100] if ``is_percent=True``).
     hb_g_dl : float or array_like, optional
-        Blood hemoglobin concentration in g/dL (default 15.0 or ``state.hb_g_dl``).
+        Functional hemoglobin concentration in g/dL. When ``None`` and ``state`` is
+        provided, defaults to ``state.functional_hb_g_dl``
+        (``state.hb_g_dl * (1 - f_cohb - f_methb)``); otherwise defaults to 15.0 g/dL.
+        Passing ``hb_g_dl`` explicitly uses its value directly without dyshemoglobin
+        scaling.
     state : PhysiologicalState, optional
-        Optional physiological parameter bundle supplying default ``hb_g_dl``.
+        Optional physiological parameter bundle supplying default
+        ``functional_hb_g_dl``.
     hufner : float or array_like, default=1.34
-        Hufner's constant in mL O2 / g Hb (must be > 0).
+        Hufner's constant in mL O2 / g Hb (must be finite and > 0).
     solubility : float or array_like, default=0.0031
-        Bunsen O2 solubility in mL O2 / dL blood / mmHg (must be > 0).
+        Bunsen O2 solubility in mL O2 / dL blood / mmHg (must be finite and > 0).
     is_percent : bool, default=False
         If True, interpret ``so2`` on a 0–100% scale instead of 0–1 fraction.
 
@@ -181,11 +211,7 @@ def blood_oxygen_content(
     float or numpy.ndarray
         Total blood oxygen content in mL O2 / dL blood.
     """
-    hb_val: ArrayLike = (
-        hb_g_dl
-        if hb_g_dl is not None
-        else (state.hb_g_dl if state is not None else STANDARD_HB_G_DL)
-    )
+    hb_val = _resolve_hb(hb_g_dl, state)
 
     po2_arr, po2_scalar = _as_float_array(po2)
     so2_arr, so2_scalar = _prepare_so2_array(so2, is_percent=is_percent)
@@ -193,14 +219,10 @@ def blood_oxygen_content(
     huf_arr, huf_scalar = _as_float_array(hufner)
     sol_arr, sol_scalar = _as_float_array(solubility)
 
-    if np.any(po2_arr < 0.0):
-        raise ValueError("po2 must be non-negative (>= 0 mmHg).")
-    if np.any(hb_arr < 0.0):
-        raise ValueError("hb_g_dl must be non-negative (>= 0 g/dL).")
-    if np.any(huf_arr <= 0.0):
-        raise ValueError("hufner must be strictly positive (> 0 mL O2 / g Hb).")
-    if np.any(sol_arr <= 0.0):
-        raise ValueError("solubility must be strictly positive (> 0).")
+    _check_non_negative(po2_arr, "po2", "mmHg")
+    _check_non_negative(hb_arr, "hb_g_dl", "g/dL")
+    _check_positive(huf_arr, "hufner", "mL O2 / g Hb")
+    _check_positive(sol_arr, "solubility", "")
 
     total = (hb_arr * huf_arr * so2_arr) + (sol_arr * po2_arr)
     all_scalar = (
@@ -230,15 +252,20 @@ def blood_oxygen_content_dunn(
     Parameters
     ----------
     po2 : float or array_like
-        Partial pressure of oxygen in mmHg (must be >= 0).
+        Partial pressure of oxygen in mmHg (must be finite and >= 0).
     so2 : float or array_like
         Hemoglobin oxygen saturation in [0, 1] (or [0, 100] if ``is_percent=True``).
     hb_g_dl : float or array_like, optional
-        Blood hemoglobin concentration in g/dL (default 15.0 or ``state.hb_g_dl``).
+        Functional hemoglobin concentration in g/dL. When ``None`` and ``state`` is
+        provided, defaults to ``state.functional_hb_g_dl``
+        (``state.hb_g_dl * (1 - f_cohb - f_methb)``); otherwise defaults to 15.0 g/dL.
+        Passing ``hb_g_dl`` explicitly uses its value directly without dyshemoglobin
+        scaling.
     state : PhysiologicalState, optional
-        Optional physiological parameter bundle supplying default ``hb_g_dl``.
+        Optional physiological parameter bundle supplying default
+        ``functional_hb_g_dl``.
     hufner : float or array_like, default=1.39
-        Hemoglobin O2-binding capacity in mL O2 / g Hb (must be > 0).
+        Hemoglobin O2-binding capacity in mL O2 / g Hb (must be finite and > 0).
     is_percent : bool, default=False
         If True, interpret ``so2`` on a 0–100% scale instead of 0–1 fraction.
 
@@ -247,23 +274,16 @@ def blood_oxygen_content_dunn(
     float or numpy.ndarray
         Total blood oxygen content in mL O2 / dL blood.
     """
-    hb_val: ArrayLike = (
-        hb_g_dl
-        if hb_g_dl is not None
-        else (state.hb_g_dl if state is not None else STANDARD_HB_G_DL)
-    )
+    hb_val = _resolve_hb(hb_g_dl, state)
 
     po2_arr, po2_scalar = _as_float_array(po2)
     so2_arr, so2_scalar = _prepare_so2_array(so2, is_percent=is_percent)
     hb_arr, hb_scalar = _as_float_array(hb_val)
     huf_arr, huf_scalar = _as_float_array(hufner)
 
-    if np.any(po2_arr < 0.0):
-        raise ValueError("po2 must be non-negative (>= 0 mmHg).")
-    if np.any(hb_arr < 0.0):
-        raise ValueError("hb_g_dl must be non-negative (>= 0 g/dL).")
-    if np.any(huf_arr <= 0.0):
-        raise ValueError("hufner must be strictly positive (> 0 mL O2 / g Hb).")
+    _check_non_negative(po2_arr, "po2", "mmHg")
+    _check_non_negative(hb_arr, "hb_g_dl", "g/dL")
+    _check_positive(huf_arr, "hufner", "mL O2 / g Hb")
 
     total = (huf_arr * hb_arr * so2_arr) + (
         DUNN_O2_SOLUBILITY_KPA * (po2_arr / MMHG_PER_KPA)
@@ -293,11 +313,15 @@ def blood_oxygen_content_dash(
     Parameters
     ----------
     po2 : float or array_like
-        Partial pressure of oxygen in mmHg (must be >= 0).
+        Partial pressure of oxygen in mmHg (must be finite and >= 0).
     so2 : float or array_like
         Hemoglobin oxygen saturation in [0, 1] (or [0, 100] if ``is_percent=True``).
     hb_g_dl : float or array_like, optional
-        Blood hemoglobin concentration in g/dL (default 15.0 or ``state.hb_g_dl``).
+        Functional hemoglobin concentration in g/dL. When ``None`` and ``state`` is
+        provided, defaults to ``state.functional_hb_g_dl``
+        (``state.hb_g_dl * (1 - f_cohb - f_methb)``); otherwise defaults to 15.0 g/dL.
+        Passing ``hb_g_dl`` explicitly uses its value directly without dyshemoglobin
+        scaling.
     hct : float or array_like, optional
         Blood hematocrit fraction in (0, 1) (default 0.45 or ``state.hct``).
     temp_c : float or array_like, optional
@@ -318,11 +342,7 @@ def blood_oxygen_content_dash(
     float or numpy.ndarray
         Total blood oxygen content in mL O2 / dL blood (or mol O2 / L if ``as_molar``).
     """
-    hb_val: ArrayLike = (
-        hb_g_dl
-        if hb_g_dl is not None
-        else (state.hb_g_dl if state is not None else STANDARD_HB_G_DL)
-    )
+    hb_val = _resolve_hb(hb_g_dl, state)
     hct_val: ArrayLike = (
         hct
         if hct is not None
@@ -342,14 +362,18 @@ def blood_oxygen_content_dash(
     w_pl_arr, w_pl_scalar = _as_float_array(water_plasma)
     w_rbc_arr, w_rbc_scalar = _as_float_array(water_rbc)
 
-    if np.any(po2_arr < 0.0):
-        raise ValueError("po2 must be non-negative (>= 0 mmHg).")
-    if np.any(hb_arr < 0.0):
-        raise ValueError("hb_g_dl must be non-negative (>= 0 g/dL).")
-    if np.any((hct_arr <= 0.0) | (hct_arr >= 1.0)):
-        raise ValueError("hct must lie strictly within (0, 1).")
-    if np.any((w_rbc_arr <= 0.0) | (w_rbc_arr > 1.0)):
-        raise ValueError("water_rbc must lie within (0, 1].")
+    _check_non_negative(po2_arr, "po2", "mmHg")
+    _check_non_negative(hb_arr, "hb_g_dl", "g/dL")
+    if not np.all(np.isfinite(hct_arr)) or np.any((hct_arr <= 0.0) | (hct_arr >= 1.0)):
+        raise ValueError("hct must be finite and lie strictly within (0, 1).")
+    if not np.all(np.isfinite(temp_arr)):
+        raise ValueError("temp_c must be finite.")
+    if not np.all(np.isfinite(w_pl_arr)):
+        raise ValueError("water_plasma must be finite.")
+    if not np.all(np.isfinite(w_rbc_arr)) or np.any(
+        (w_rbc_arr <= 0.0) | (w_rbc_arr > 1.0)
+    ):
+        raise ValueError("water_rbc must be finite and lie within (0, 1].")
 
     # o2_solubility_dash validates temp_c in (0, 60) and water_plasma in (0, 1]
     ao2 = np.asarray(o2_solubility_dash(temp_arr, w_pl_arr), dtype=np.float64)
@@ -389,9 +413,9 @@ def arteriovenous_difference(
     Parameters
     ----------
     cao2 : float or array_like
-        Arterial oxygen content in mL O2 / dL blood (must be >= 0).
+        Arterial oxygen content in mL O2 / dL blood (must be finite and >= 0).
     cvo2 : float or array_like
-        Venous oxygen content in mL O2 / dL blood (must be >= 0).
+        Venous oxygen content in mL O2 / dL blood (must be finite and >= 0).
 
     Returns
     -------
@@ -401,10 +425,8 @@ def arteriovenous_difference(
     ca_arr, ca_scalar = _as_float_array(cao2)
     cv_arr, cv_scalar = _as_float_array(cvo2)
 
-    if np.any(ca_arr < 0.0):
-        raise ValueError("cao2 must be non-negative (>= 0 mL O2 / dL).")
-    if np.any(cv_arr < 0.0):
-        raise ValueError("cvo2 must be non-negative (>= 0 mL O2 / dL).")
+    _check_non_negative(ca_arr, "cao2", "mL O2 / dL")
+    _check_non_negative(cv_arr, "cvo2", "mL O2 / dL")
 
     diff = np.asarray(ca_arr - cv_arr, dtype=np.float64)
     return _unwrap_if_scalar(diff, ca_scalar and cv_scalar)
@@ -417,16 +439,16 @@ def oxygen_delivery(
     """Calculate systemic oxygen delivery DO2 in mL O2 / min.
 
     Computes ``cardiac_output_l_min * cao2_ml_dl * 10.0`` (converting
-    ``L/min * mL/dL`` to ``mL O2 / min`` via ``10 dL/L``). Note that R
-    ``rbcOxy::compute_oxygen_delivery(co, total.oxygen)`` multiplies ``co *
-    total.oxygen`` directly without the ``10`` dL/L unit conversion factor.
+    ``L/min * mL/dL`` to ``mL O2 / min`` via ``10 dL/L``). Matches R
+    ``rbcOxy::compute_oxygen_delivery(co, total.oxygen)`` 1-to-1 in
+    ``mL O2 / min``, which also multiplies by ``10`` dL/L.
 
     Parameters
     ----------
     cardiac_output_l_min : float or array_like
-        Cardiac output in L / min (must be >= 0).
+        Cardiac output in L / min (must be finite and >= 0).
     cao2_ml_dl : float or array_like
-        Arterial blood oxygen content in mL O2 / dL blood (must be >= 0).
+        Arterial blood oxygen content in mL O2 / dL blood (must be finite and >= 0).
 
     Returns
     -------
@@ -436,10 +458,8 @@ def oxygen_delivery(
     co_arr, co_scalar = _as_float_array(cardiac_output_l_min)
     ca_arr, ca_scalar = _as_float_array(cao2_ml_dl)
 
-    if np.any(co_arr < 0.0):
-        raise ValueError("cardiac_output_l_min must be non-negative (>= 0 L/min).")
-    if np.any(ca_arr < 0.0):
-        raise ValueError("cao2_ml_dl must be non-negative (>= 0 mL O2 / dL).")
+    _check_non_negative(co_arr, "cardiac_output_l_min", "L/min")
+    _check_non_negative(ca_arr, "cao2_ml_dl", "mL O2 / dL")
 
     do2 = np.asarray(co_arr * ca_arr * 10.0, dtype=np.float64)
     return _unwrap_if_scalar(do2, co_scalar and ca_scalar)
@@ -458,9 +478,10 @@ def oxygen_extraction_ratio(
     Parameters
     ----------
     cao2 : float or array_like
-        Arterial oxygen content in mL O2 / dL blood (must be > 0).
+        Arterial oxygen content in mL O2 / dL blood (must be finite and > 0).
     cvo2 : float or array_like
-        Venous oxygen content in mL O2 / dL blood (must satisfy 0 <= cvo2 <= cao2).
+        Venous oxygen content in mL O2 / dL blood
+        (must be finite and satisfy 0 <= cvo2 <= cao2).
     as_percent : bool, default=False
         If True, return OER on a 0–100% scale instead of 0–1 fraction.
 
@@ -472,10 +493,8 @@ def oxygen_extraction_ratio(
     ca_arr, ca_scalar = _as_float_array(cao2)
     cv_arr, cv_scalar = _as_float_array(cvo2)
 
-    if np.any(ca_arr <= 0.0):
-        raise ValueError("cao2 must be strictly positive (> 0 mL O2 / dL).")
-    if np.any(cv_arr < 0.0):
-        raise ValueError("cvo2 must be non-negative (>= 0 mL O2 / dL).")
+    _check_positive(ca_arr, "cao2", "mL O2 / dL")
+    _check_non_negative(cv_arr, "cvo2", "mL O2 / dL")
     if np.any(cv_arr > ca_arr):
         raise ValueError("cvo2 must not exceed cao2 for oxygen extraction ratio.")
 

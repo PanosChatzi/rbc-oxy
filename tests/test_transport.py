@@ -100,6 +100,64 @@ class TestOxygenTransport:
             rel=1e-14,
         )
 
+    def test_dyshemoglobin_state_capacity_scaling(self) -> None:
+        dyshb_state = rbc.PhysiologicalState(
+            hb_g_dl=15.0, f_methb=0.10, f_cohb=0.05
+        )
+        expected_func_hb = 15.0 * 0.85  # 12.75 g/dL
+
+        assert rbc.bound_oxygen(0.97, state=dyshb_state) == pytest.approx(
+            rbc.bound_oxygen(0.97, hb_g_dl=expected_func_hb), rel=1e-14
+        )
+        assert rbc.blood_oxygen_content(
+            100.0, 0.97, state=dyshb_state
+        ) == pytest.approx(
+            rbc.blood_oxygen_content(100.0, 0.97, hb_g_dl=expected_func_hb),
+            rel=1e-14,
+        )
+        assert rbc.blood_oxygen_content_dunn(
+            100.0, 0.97, state=dyshb_state
+        ) == pytest.approx(
+            rbc.blood_oxygen_content_dunn(
+                100.0, 0.97, hb_g_dl=expected_func_hb
+            ),
+            rel=1e-14,
+        )
+        assert rbc.blood_oxygen_content_dash(
+            100.0, 0.97, state=dyshb_state
+        ) == pytest.approx(
+            rbc.blood_oxygen_content_dash(
+                100.0, 0.97, hb_g_dl=expected_func_hb
+            ),
+            rel=1e-14,
+        )
+
+        # Explicit hb_g_dl overrides state.functional_hb_g_dl directly
+        assert rbc.bound_oxygen(
+            0.97, hb_g_dl=15.0, state=dyshb_state
+        ) == pytest.approx(rbc.bound_oxygen(0.97, hb_g_dl=15.0), rel=1e-14)
+        assert rbc.blood_oxygen_content(
+            100.0, 0.97, hb_g_dl=15.0, state=dyshb_state
+        ) == pytest.approx(
+            rbc.blood_oxygen_content(100.0, 0.97, hb_g_dl=15.0), rel=1e-14
+        )
+        assert rbc.blood_oxygen_content_dunn(
+            100.0, 0.97, hb_g_dl=15.0, state=dyshb_state
+        ) == pytest.approx(
+            rbc.blood_oxygen_content_dunn(100.0, 0.97, hb_g_dl=15.0), rel=1e-14
+        )
+        assert rbc.blood_oxygen_content_dash(
+            100.0, 0.97, hb_g_dl=15.0, state=dyshb_state
+        ) == pytest.approx(
+            rbc.blood_oxygen_content_dash(100.0, 0.97, hb_g_dl=15.0), rel=1e-14
+        )
+
+        # HbF remains functional O2-carrying hemoglobin
+        fetal_state = rbc.PhysiologicalState(hb_g_dl=15.0, f_hbf=0.80)
+        assert rbc.bound_oxygen(0.97, state=fetal_state) == pytest.approx(
+            rbc.bound_oxygen(0.97, hb_g_dl=15.0), rel=1e-14
+        )
+
     def test_vectorization_and_broadcasting(self) -> None:
         po2 = np.array([20.0, 40.0, 100.0])
         so2 = rbc.so2_dash(po2)
@@ -157,3 +215,23 @@ class TestOxygenTransport:
             rbc.oxygen_extraction_ratio(0.0, 0.0)
         with pytest.raises(ValueError):
             rbc.oxygen_extraction_ratio(15.0, 18.0)
+
+        for non_finite in (float("nan"), float("inf"), float("-inf")):
+            with pytest.raises(ValueError):
+                rbc.dissolved_oxygen(non_finite)
+            with pytest.raises(ValueError):
+                rbc.bound_oxygen(non_finite)
+            with pytest.raises(ValueError):
+                rbc.bound_oxygen(0.5, hb_g_dl=non_finite)
+            with pytest.raises(ValueError):
+                rbc.blood_oxygen_content(non_finite, 0.5)
+            with pytest.raises(ValueError):
+                rbc.blood_oxygen_content_dunn(100.0, non_finite)
+            with pytest.raises(ValueError):
+                rbc.blood_oxygen_content_dash(100.0, 0.95, temp_c=non_finite)
+            with pytest.raises(ValueError):
+                rbc.arteriovenous_difference(non_finite, 10.0)
+            with pytest.raises(ValueError):
+                rbc.oxygen_delivery(non_finite, 20.0)
+            with pytest.raises(ValueError):
+                rbc.oxygen_extraction_ratio(20.0, non_finite)

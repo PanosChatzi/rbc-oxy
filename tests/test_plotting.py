@@ -20,10 +20,14 @@ import rbc_oxy
 from rbc_oxy.constants import STANDARD_STATE, PhysiologicalState
 from rbc_oxy.plotting import (
     ODCCurveData,
+    ODCPanelSpec,
     ODCShiftData,
     plot_capillary_profile,
+    plot_coupled_capillary,
     plot_odc,
+    plot_odc_panel,
     plot_odc_shift,
+    plot_wagner_diagram,
     prepare_odc_curve,
     prepare_odc_curves,
     prepare_odc_shift,
@@ -89,7 +93,7 @@ class TestPlottingDataPrep:
         with pytest.raises(ValueError, match="Unsupported plotting backend"):
             plot_odc(backend="bokeh")
         with pytest.raises(ValueError, match="Unsupported dissociation model"):
-            prepare_odc_curve(model="adair")
+            prepare_odc_curve(model="unknown_model")
         with pytest.raises(ValueError, match="po2_max"):
             prepare_odc_curve(po2_max=0.0)
         with pytest.raises(ValueError, match="n_points"):
@@ -240,3 +244,148 @@ class TestOptionalDependencyIsolation:
         monkeypatch.setattr(builtins, "__import__", fake_import)
         with pytest.raises(ImportError, match=r'rbc-oxy\[plot\]'):
             plot_odc(backend="matplotlib")
+
+
+class TestPhase10PlottingExtensions:
+    @pytest.mark.parametrize("model", ["severinghaus", "kelman", "adair"])
+    def test_classic_models_plot_odc_and_shift_dual_backend(
+        self, model: str
+    ) -> None:
+        acidosis = PhysiologicalState(ph_plasma=7.20, pco2=50.0, temp_c=38.5)
+        fig_mpl, ax_mpl = plot_odc(
+            {"Rest": STANDARD_STATE, "Acidosis": acidosis},
+            backend="matplotlib",
+            model=model,
+        )
+        assert len(ax_mpl.lines) == 4
+        plt.close(fig_mpl)
+
+        fig_ply = plot_odc(
+            {"Rest": STANDARD_STATE, "Acidosis": acidosis},
+            backend="plotly",
+            model=model,
+        )
+        assert isinstance(fig_ply, go.Figure)
+        assert len(fig_ply.data) == 2
+
+        fig_sh_mpl, ax_sh_mpl = plot_odc_shift(
+            STANDARD_STATE, acidosis, backend="matplotlib", model=model
+        )
+        assert len(ax_sh_mpl.lines) == 4
+        plt.close(fig_sh_mpl)
+
+        fig_sh_ply = plot_odc_shift(
+            STANDARD_STATE, acidosis, backend="plotly", model=model
+        )
+        assert isinstance(fig_sh_ply, go.Figure)
+        assert len(fig_sh_ply.data) == 2
+
+    def test_plot_odc_panel_dual_backend_and_svg_export(
+        self, tmp_path: Path
+    ) -> None:
+        acid = PhysiologicalState(ph_plasma=7.20)
+        heat = PhysiologicalState(temp_c=39.5)
+        bpg = PhysiologicalState(bpg_mm=7.0)
+        co2 = PhysiologicalState(pco2=60.0)
+        panels = [
+            ODCPanelSpec(prepare_odc_shift(STANDARD_STATE, acid), tag="A.", title="pH"),
+            ODCPanelSpec(
+                prepare_odc_shift(STANDARD_STATE, heat), tag="B.", title="Temp"
+            ),
+            prepare_odc_shift(STANDARD_STATE, bpg),
+            prepare_odc_shift(STANDARD_STATE, co2),
+        ]
+
+        fig_mpl, axes_mpl = plot_odc_panel(
+            panels, backend="matplotlib", suptitle="Allosteric Panels"
+        )
+        assert axes_mpl.shape == (2, 2)
+        out_svg = save_publication_figure(
+            fig_mpl, tmp_path / "odc_panels.svg", dpi=320
+        )
+        assert out_svg.exists()
+        assert out_svg.stat().st_size > 0
+        plt.close(fig_mpl)
+
+        fig_ply = plot_odc_panel(
+            panels, backend="plotly", suptitle="Interactive Panels"
+        )
+        assert isinstance(fig_ply, go.Figure)
+        assert len(fig_ply.data) == 8
+
+    @pytest.mark.parametrize("vo2_unit", ["l_min", "ml_min"])
+    @pytest.mark.parametrize("method", ["linear", "bohr"])
+    def test_plot_wagner_diagram_dual_backend(
+        self, vo2_unit: str, method: str
+    ) -> None:
+        ex_st = PhysiologicalState(
+            ph_plasma=7.25, pco2=45.0, temp_c=38.5, bpg_mm=5.5
+        )
+        res_base = rbc_oxy.wagner_vo2max(
+            20.0, 70.0, 100.0, state=ex_st, method=method  # type: ignore[arg-type]
+        )
+        res_hi = rbc_oxy.wagner_vo2max(
+            25.0, 90.0, 100.0, state=ex_st, method=method  # type: ignore[arg-type]
+        )
+
+        # Single WagnerResult
+        fig_s, ax_s = plot_wagner_diagram(
+            res_base, backend="matplotlib", vo2_unit=vo2_unit
+        )
+        assert len(ax_s.lines) == 2
+        plt.close(fig_s)
+
+        # Mapping overlay
+        overlay = {"Baseline": res_base, "Trained": res_hi}
+        fig_m, ax_m = plot_wagner_diagram(
+            overlay, backend="matplotlib", vo2_unit=vo2_unit
+        )
+        assert len(ax_m.lines) == 4
+        plt.close(fig_m)
+
+        fig_p = plot_wagner_diagram(
+            overlay, backend="plotly", vo2_unit=vo2_unit
+        )
+        assert isinstance(fig_p, go.Figure)
+        assert len(fig_p.data) == 6  # 2 curves + 1 marker per condition
+
+    def test_plot_coupled_capillary_dual_backend(self) -> None:
+        prof = rbc_oxy.simulate_coupled_capillary(n_points=51)
+        fig_m, axes_m = plot_coupled_capillary(
+            prof, backend="matplotlib", title="Coupled Capillary"
+        )
+        assert axes_m.shape == (2, 2)
+        assert len(fig_m.axes) == 6  # 4 primary + 2 twin axes
+        plt.close(fig_m)
+
+        fig_p = plot_coupled_capillary(
+            prof, backend="plotly", as_percent=False, title="Interactive Coupled"
+        )
+        assert isinstance(fig_p, go.Figure)
+        assert len(fig_p.data) == 8
+
+    def test_phase10_validation_and_top_level_exports(self) -> None:
+        shift = prepare_odc_shift(
+            STANDARD_STATE, PhysiologicalState(ph_plasma=7.2)
+        )
+        with pytest.raises(ValueError, match="between 1 and 4"):
+            plot_odc_panel([])
+        with pytest.raises(ValueError, match="between 1 and 4"):
+            plot_odc_panel([shift] * 5)
+
+        w_res = rbc_oxy.wagner_vo2max(20.0, 70.0, 100.0)
+        with pytest.raises(ValueError, match="vo2_unit"):
+            plot_wagner_diagram(w_res, vo2_unit="dl_min")
+        with pytest.raises(TypeError, match="WagnerResult"):
+            plot_wagner_diagram("bad")  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="CoupledCapillaryResult"):
+            plot_coupled_capillary("bad")  # type: ignore[arg-type]
+
+        for sym in (
+            "ODCPanelSpec",
+            "plot_odc_panel",
+            "plot_wagner_diagram",
+            "plot_coupled_capillary",
+        ):
+            assert hasattr(rbc_oxy, sym)
+            assert hasattr(rbc_oxy.plotting, sym)
