@@ -3,6 +3,7 @@
 [![CI](https://github.com/PanosChatzi/rbc-oxy/actions/workflows/ci.yml/badge.svg)](https://github.com/PanosChatzi/rbc-oxy/actions/workflows/ci.yml)
 [![Docs](https://github.com/PanosChatzi/rbc-oxy/actions/workflows/docs.yml/badge.svg)](https://panoschatzi.github.io/rbc-oxy/)
 [![PyPI](https://img.shields.io/pypi/v/rbc-oxy)](https://pypi.org/project/rbc-oxy/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24942458.svg)](https://doi.org/10.5281/zenodo.24942458)
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://rbc-oxygen-metabolism.streamlit.app/)
 [![Release](https://img.shields.io/github/v/release/PanosChatzi/rbc-oxy)](https://github.com/PanosChatzi/rbc-oxy/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)

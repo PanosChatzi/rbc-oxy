@@ -71,4 +71,4 @@ print(f"VO2max: {wag_sea.vo2max_l_min:.2f} L/min (sea level) vs. "
 
 ## How to Cite
 
-If you use `rbc-oxy` in academic work, please cite both the software package (see `CITATION.cff`) and Chatzinikolaou et al. (*Acta Physiologica*, 2024; 240(3): e14081; `doi:10.1111/apha.14081`).
+If you use `rbc-oxy` in academic work, please cite both the archived software package (`doi:10.5281/zenodo.24942458`, see `CITATION.cff`) and Chatzinikolaou et al. (*Acta Physiologica*, 2024; 240(3): e14081; `doi:10.1111/apha.14081`).

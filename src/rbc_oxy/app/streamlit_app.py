@@ -104,6 +104,7 @@ CITATION_BIBTEX: str = (
     "and CO2 metabolism in Python},\n"
     "  version = {0.2.1},\n"
     "  year    = {2026},\n"
+    "  doi     = {10.5281/zenodo.24942458},\n"
     "  url     = {https://github.com/PanosChatzi/rbc-oxy},\n"
     "  license = {MIT}\n"
     "}\n\n"
@@ -848,6 +849,8 @@ def main() -> None:
             st.markdown(
                 "If you use **`rbc-oxy`** in research or teaching, please cite "
                 "both the Python package (`rbc-oxy`, MIT License, "
+                "[doi:10.5281/zenodo.24942458]"
+                "(https://doi.org/10.5281/zenodo.24942458), "
                 "[GitHub](https://github.com/PanosChatzi/rbc-oxy)) and the "
                 "accompanying review paper:\n\n"
                 "> Chatzinikolaou, P. N., et al. (2024). *Erythrocyte metabolism*. "

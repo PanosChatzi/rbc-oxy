@@ -5,8 +5,14 @@ type: software
 authors:
   - family-names: "Chatzinikolaou"
     given-names: "Panagiotis N."
+    orcid: "https://orcid.org/0000-0002-8136-1638"
 repository-code: "https://github.com/PanosChatzi/rbc-oxy"
 url: "https://panoschatzi.github.io/rbc-oxy/"
+doi: "10.5281/zenodo.24942458"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.24942458"
+    description: "Zenodo software archive for rbc-oxy v0.2.1"
 license: MIT
 version: "0.2.1"
 date-released: "2026-12-07"
