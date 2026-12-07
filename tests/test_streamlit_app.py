@@ -173,3 +173,27 @@ def test_wagner_tab_altitude_and_methb(method: str) -> None:
 
     assert len(res["fig_plotly"].data) >= 4
     assert res["svg_bytes"].startswith(b"<?xml") or b"<svg" in res["svg_bytes"]
+
+
+def test_literature_presets_and_citation_helpers() -> None:
+    from rbc_oxy.app import streamlit_app
+
+    assert "10.1111/apha.14081" in streamlit_app.CITATION_BIBTEX
+    assert "rbc-oxy" in streamlit_app.CITATION_BIBTEX
+
+    # Every literature preset fits inside the expanded Streamlit slider ranges
+    for key, info in rbc.LITERATURE_PRESETS.items():
+        st = info.state
+        assert 6.30 <= st.ph_plasma <= 7.70, key
+        assert 15.0 <= st.pco2 <= 140.0, key
+        assert 0.0 <= st.bpg_mm <= 8.0, key
+        assert 33.0 <= st.temp_c <= 42.0, key
+        assert 6.0 <= st.hb_g_dl <= 22.0, key
+        assert 0.20 <= st.hct <= 0.65, key
+
+        notices = streamlit_app.format_preset_warnings(info)
+        assert info.doi in str(notices["provenance"])
+        assert notices["defaulted_notice"] is not None
+        if info.is_stored_rbc:
+            assert notices["caveat_warning"] is not None
+            assert "2,3-BPG" in notices["caveat_warning"]

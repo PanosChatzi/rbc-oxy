@@ -1,0 +1,67 @@
+site_name: rbc-oxy
+site_description: >-
+  Mechanistic lung-to-muscle O2 and CO2 transport modeling in Python:
+  Hill, Dash & Bassingthwaighte, Severinghaus, Kelman, Adair, dyshemoglobins,
+  coupled Bohr-Haldane capillary kinetics, and Wagner VO2max.
+site_url: https://panoschatzi.github.io/rbc-oxy/
+repo_url: https://github.com/PanosChatzi/rbc-oxy
+repo_name: PanosChatzi/rbc-oxy
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: red
+      accent: deep orange
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: red
+      accent: deep orange
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+nav:
+  - Home: index.md
+  - Physiological Equations & Units: equations.md
+  - Literature Presets: presets.md
+  - API Reference: api.md
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: numpy
+            show_source: true
+            show_root_heading: true
+            members_order: source
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.arithmatex:
+      generic: true
+  - tables
+  - toc:
+      permalink: true
+
+extra_javascript:
+  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js

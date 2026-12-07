@@ -1,5 +1,8 @@
 # `rbc-oxy` Development Plan & Antigravity Learning Roadmap
 
+> **Programme Context:** This file tracks package-level implementation milestones for `rbc-oxy`.
+> For the overarching multi-repository research programme roadmap, see `../rbc-muscle-literature/ROADMAP.md` (private research hub).
+
 Companion Python package to the R package [`erythrocyte-oxygen-metabolism`](https://github.com/PanosChatzi/erythrocyte-oxygen-metabolism) and the review paper *"Erythrocyte metabolism"* (Chatzinikolaou et al., *Acta Physiologica*, 2024, 240(3), e14081).
 
 - **GitHub Repo**: `PanosChatzi/rbc-oxy`
@@ -25,6 +28,7 @@ Companion Python package to the R package [`erythrocyte-oxygen-metabolism`](http
 | **Phase 9** | Systemic $\text{O}_2$ Cascade: Alveolar $P_A\text{O}_2$, Fick $\dot{V}\text{O}_2$ & Wagner $\dot{V}\text{O}_{2\max}$ (`v0.2`) | Completed |
 | **Phase 10** | Dual-Backend `v0.2` Plotting (2×2 Panel, Wagner Diagram, Coupled Capillary) & Streamlit Upgrade (`v0.2`) | Completed |
 | **Phase 11** | Documentation, Verification, `v0.2.0` Release & PyPI Trusted Publishing (`v0.2`) | Completed |
+| **Phase 12** | Literature Presets, Validation Tests, MkDocs Material & JOSS Draft (`v0.2.1`) | Completed |
 
 ---
 
@@ -138,6 +142,13 @@ Full mechanistic expansion from alveolar gas ($P_A\text{O}_2$) → erythrocyte h
 - [x] **11.1** Update `README.md`, add `notebooks/v02_wagner_bohr_haldane.ipynb`, and update `CITATION.cff` (`0.2.0`).
 - [x] **11.2** Run full test suite (`pytest -v`: 198/198 passing), linter (`ruff check src tests`), R-parity verification, notebook cell verification, and clean `uv build` (`rbc_oxy-0.2.0-py3-none-any.whl` + `rbc_oxy-0.2.0.tar.gz`).
 - [x] **11.3** Bump version to `0.2.0` in `pyproject.toml`, `src/rbc_oxy/__init__.py`, and `CITATION.cff`; ready for user-approved `git commit` / `git tag v0.2.0` / `git push` & PyPI Trusted Publishing release.
+
+### Phase 12: Literature Presets, Validation, MkDocs & JOSS Submission (`v0.2.1`)
+- [x] **12.1** Promote 21 provenance-annotated `PhysiologicalState` presets (`src/rbc_oxy/presets.py`) with `LiteraturePreset` metadata, defaulted-field flags, and stored-RBC 2,3-BPG depletion caveats.
+- [x] **12.2** Add automated literature cross-validation suite (`tests/test_literature_validation.py`) covering Kjeld (2026), Rogers (2026), Skattebo (2025), Rabcuka (2025), and Al-Shammari (2026).
+- [x] **12.3** Upgrade Streamlit explorer (`src/rbc_oxy/app/streamlit_app.py`) with Literature Presets selector, defaulted-field/stored-RBC caveats, and "How to Cite" box.
+- [x] **12.4** Set up MkDocs Material documentation (`mkdocs.yml`, `docs/`, `.github/workflows/docs.yml`) and verify `mkdocs build --strict`.
+- [x] **12.5** Draft JOSS manuscript (`paper/paper.md`, `paper/paper.bib`) and bump metadata to `v0.2.1` (`pyproject.toml`, `__init__.py`, `CITATION.cff`), ready for user-approved commit, Zenodo DOI minting, and PyPI release.
 
 ---
 

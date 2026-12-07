@@ -10,7 +10,7 @@ dual-backend plotting (Matplotlib & Plotly).
 
 from __future__ import annotations
 
-from rbc_oxy import capillary, constants, plotting, saturation, transport
+from rbc_oxy import capillary, constants, plotting, presets, saturation, transport
 from rbc_oxy.capillary import (
     CapillaryProfileResult,
     CoupledCapillaryResult,
@@ -55,6 +55,36 @@ from rbc_oxy.plotting import (
     plot_odc_shift,
     plot_wagner_diagram,
     save_publication_figure,
+)
+from rbc_oxy.presets import (
+    ALL_PRESETS,
+    CHATZINIKOLAOU_2025_CONTROL_POST_EX,
+    CHATZINIKOLAOU_2025_CONTROL_REST,
+    CHATZINIKOLAOU_2025_OXSTRESS_POST_EX,
+    FORBES_2025_HYPOXIA_MAX_EX,
+    FORBES_2025_HYPOXIA_REST,
+    FORBES_2025_NORMOXIA_REST,
+    KJELD_2026_BHD_ART_POST_RIC_LACTATE,
+    KJELD_2026_BHD_ART_POST_VO2MAX_LACTATE,
+    KJELD_2026_BHD_ART_REST_NATIVE,
+    KJELD_2026_BHD_VEN_POST_VO2MAX_LACTATE,
+    KJELD_2026_CTRL_ART_POST_VO2MAX_NATIVE,
+    LITERATURE_PRESETS,
+    RABCUKA_2025_STORED_SAGM_DAY2,
+    RABCUKA_2025_STORED_SAGM_DAY42,
+    RABCUKA_2025_STORED_SOLX_DAY42,
+    ROGERS_2026_STORED_SRBCC_AS1_DAY42,
+    STAIER_2025_CONTROL,
+    STAIER_2025_LPS_DEXAMETHASONE,
+    STAIER_2025_LPS_ENDOTOXIN,
+    STORED_RBC_BPG_CAVEAT,
+    YU_2025_AGING_ELDERLY_70_89Y,
+    YU_2025_AGING_LONGEVITY_90_102Y,
+    YU_2025_AGING_YOUNG_21_55Y,
+    LiteraturePreset,
+    get_preset,
+    get_preset_info,
+    list_presets,
 )
 from rbc_oxy.saturation import (
     ADAIR_A1_STD,
@@ -128,7 +158,7 @@ from rbc_oxy.transport import (
     water_vapor_pressure,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 __all__ = [
     "__version__",
@@ -137,6 +167,35 @@ __all__ = [
     "transport",
     "capillary",
     "plotting",
+    "presets",
+    "STORED_RBC_BPG_CAVEAT",
+    "LiteraturePreset",
+    "LITERATURE_PRESETS",
+    "ALL_PRESETS",
+    "list_presets",
+    "get_preset_info",
+    "get_preset",
+    "CHATZINIKOLAOU_2025_CONTROL_REST",
+    "CHATZINIKOLAOU_2025_CONTROL_POST_EX",
+    "CHATZINIKOLAOU_2025_OXSTRESS_POST_EX",
+    "KJELD_2026_BHD_ART_REST_NATIVE",
+    "KJELD_2026_BHD_ART_POST_RIC_LACTATE",
+    "KJELD_2026_BHD_ART_POST_VO2MAX_LACTATE",
+    "KJELD_2026_BHD_VEN_POST_VO2MAX_LACTATE",
+    "KJELD_2026_CTRL_ART_POST_VO2MAX_NATIVE",
+    "FORBES_2025_NORMOXIA_REST",
+    "FORBES_2025_HYPOXIA_REST",
+    "FORBES_2025_HYPOXIA_MAX_EX",
+    "RABCUKA_2025_STORED_SAGM_DAY2",
+    "RABCUKA_2025_STORED_SAGM_DAY42",
+    "RABCUKA_2025_STORED_SOLX_DAY42",
+    "ROGERS_2026_STORED_SRBCC_AS1_DAY42",
+    "STAIER_2025_CONTROL",
+    "STAIER_2025_LPS_ENDOTOXIN",
+    "STAIER_2025_LPS_DEXAMETHASONE",
+    "YU_2025_AGING_YOUNG_21_55Y",
+    "YU_2025_AGING_ELDERLY_70_89Y",
+    "YU_2025_AGING_LONGEVITY_90_102Y",
     "PhysiologicalState",
     "STANDARD_STATE",
     "STANDARD_P50",

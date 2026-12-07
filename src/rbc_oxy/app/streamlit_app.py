@@ -22,6 +22,11 @@ import matplotlib.pyplot as plt
 
 import rbc_oxy as rbc
 from rbc_oxy.constants import STANDARD_STATE, PhysiologicalState
+from rbc_oxy.presets import (
+    LITERATURE_PRESETS,
+    LiteraturePreset,
+    get_preset_info,
+)
 
 ModelName = Literal["dash", "hill", "severinghaus", "kelman", "adair"]
 
@@ -91,6 +96,67 @@ PRESETS: dict[str, PhysiologicalState] = {
         hct=0.45,
     ),
 }
+
+CITATION_BIBTEX: str = (
+    "@software{chatzinikolaou_rbc_oxy,\n"
+    "  author  = {Chatzinikolaou, Panagiotis N.},\n"
+    "  title   = {{rbc-oxy}: Mathematical modeling of erythrocyte oxygen "
+    "and CO2 metabolism in Python},\n"
+    "  version = {0.2.1},\n"
+    "  year    = {2026},\n"
+    "  url     = {https://github.com/PanosChatzi/rbc-oxy},\n"
+    "  license = {MIT}\n"
+    "}\n\n"
+    "@article{chatzinikolaou_2024_apha,\n"
+    "  author  = {Chatzinikolaou, Panagiotis N. and Margaritelis, Nikos V. and\n"
+    "             Paschalis, Vassilis and Theodorou, Anastasios A. and\n"
+    "             Vrabas, Ioannis S. and Kyparos, Antonis and\n"
+    "             D'Alessandro, Angelo and Nikolaidis, Michalis G.},\n"
+    "  title   = {Erythrocyte metabolism},\n"
+    "  journal = {Acta Physiologica},\n"
+    "  year    = {2024},\n"
+    "  volume  = {240},\n"
+    "  number  = {3},\n"
+    "  pages   = {e14081},\n"
+    "  doi     = {10.1111/apha.14081}\n"
+    "}"
+)
+
+
+def format_preset_warnings(preset_info: LiteraturePreset) -> dict[str, str | None]:
+    """Build user-facing provenance, defaulted-field, and caveat notices.
+
+    Parameters
+    ----------
+    preset_info : LiteraturePreset
+        Metadata record from :data:`rbc_oxy.presets.LITERATURE_PRESETS`.
+
+    Returns
+    -------
+    dict[str, str or None]
+        Dictionary with keys ``provenance``, ``defaulted_notice``,
+        ``caveat_warning``, and ``is_stored_rbc``.
+    """
+    links = [f"[DOI]({preset_info.doi_url})"]
+    if preset_info.pubmed_url is not None and preset_info.pmid is not None:
+        links.append(f"[PMID {preset_info.pmid}]({preset_info.pubmed_url})")
+    provenance = f"**Source:** {preset_info.citation} ({' · '.join(links)})"
+    if preset_info.measured_p50_mmhg is not None:
+        provenance += f" — Measured P50: **{preset_info.measured_p50_mmhg:.2f} mmHg**."
+
+    defaulted_notice: str | None = None
+    if preset_info.defaulted_fields:
+        fields_str = ", ".join(f"`{f}`" for f in preset_info.defaulted_fields)
+        defaulted_notice = (
+            f"Retained at `STANDARD_STATE` defaults (not numerically curated in "
+            f"source study): {fields_str}."
+        )
+
+    return {
+        "provenance": provenance,
+        "defaulted_notice": defaulted_notice,
+        "caveat_warning": preset_info.caveat,
+    }
 
 
 def _render_svg_bytes(fig: Any) -> bytes:
@@ -642,12 +708,45 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Physiological Controls")
-        preset_name = st.selectbox(
-            "Preset Scenario",
-            list(PRESETS.keys()),
-            filter_mode=None,
+        preset_source = st.radio(
+            "Preset Source",
+            options=["Standard Scenarios", "Literature Presets (2025–2026)"],
+            horizontal=False,
         )
-        preset = PRESETS[preset_name]
+
+        active_lit_info: LiteraturePreset | None = None
+        if preset_source == "Standard Scenarios":
+            preset_name = st.selectbox(
+                "Preset Scenario",
+                list(PRESETS.keys()),
+                filter_mode=None,
+            )
+            preset = PRESETS[preset_name]
+        else:
+            lit_keys = list(LITERATURE_PRESETS.keys())
+            lit_key = st.selectbox(
+                "Literature Preset",
+                lit_keys,
+                format_func=lambda k: (
+                    f"[{LITERATURE_PRESETS[k].category}] "
+                    f"{LITERATURE_PRESETS[k].label}"
+                ),
+            )
+            active_lit_info = get_preset_info(lit_key)
+            preset_name = active_lit_info.label
+            preset = active_lit_info.state
+
+            notices = format_preset_warnings(active_lit_info)
+            st.caption(notices["provenance"])
+            if active_lit_info.notes:
+                st.caption(active_lit_info.notes)
+            if notices["defaulted_notice"] is not None:
+                st.info(notices["defaulted_notice"])
+            if notices["caveat_warning"] is not None:
+                if active_lit_info.is_stored_rbc:
+                    st.warning(f"⚠️ {notices['caveat_warning']}")
+                else:
+                    st.warning(notices["caveat_warning"])
 
         model_choice: ModelName = st.radio(
             "Dissociation Model",
@@ -658,21 +757,21 @@ def main() -> None:
         st.subheader("Allosteric & Blood Parameters")
         ph_plasma = st.slider(
             "Plasma pH",
-            min_value=6.80,
+            min_value=6.30,
             max_value=7.70,
             value=float(preset.ph_plasma),
             step=0.01,
         )
         pco2 = st.slider(
             "PCO2 (mmHg)",
-            min_value=20.0,
-            max_value=80.0,
+            min_value=15.0,
+            max_value=140.0,
             value=float(preset.pco2),
-            step=1.0,
+            step=0.5,
         )
         bpg_mm = st.slider(
             "2,3-BPG (mM)",
-            min_value=2.0,
+            min_value=0.0,
             max_value=8.0,
             value=float(preset.bpg_mm),
             step=0.05,
@@ -743,6 +842,19 @@ def main() -> None:
             st.subheader("Hill Parameters")
             hill_p50 = st.slider("Shifted P50 (mmHg)", 15.0, 45.0, 30.0, 0.2)
             hill_n = st.slider("Hill coefficient (n)", 1.5, 4.0, 2.7, 0.05)
+
+        st.divider()
+        with st.expander("How to Cite", expanded=False):
+            st.markdown(
+                "If you use **`rbc-oxy`** in research or teaching, please cite "
+                "both the Python package (`rbc-oxy`, MIT License, "
+                "[GitHub](https://github.com/PanosChatzi/rbc-oxy)) and the "
+                "accompanying review paper:\n\n"
+                "> Chatzinikolaou, P. N., et al. (2024). *Erythrocyte metabolism*. "
+                "**Acta Physiologica**, 240(3), e14081. "
+                "[doi:10.1111/apha.14081](https://doi.org/10.1111/apha.14081)"
+            )
+            st.code(CITATION_BIBTEX, language="bibtex")
 
     state = PhysiologicalState(
         ph_plasma=ph_plasma,
@@ -1039,7 +1151,16 @@ def main() -> None:
             "Altitude (m)", 0.0, 6000.0, 0.0, 250.0, key="wagner_alt"
         )
         po2_mito = w4.slider(
-            "Mitochondrial PO2 (mmHg)", 0.0, 10.0, 0.0, 0.5, key="wagner_pmito"
+            "Mitochondrial PO2 (mmHg)",
+            0.0,
+            10.0,
+            0.0,
+            0.5,
+            key="wagner_pmito",
+            help=(
+                "Exercise skeletal-muscle intracellular PO2 sink is typically "
+                "1.0–5.0 mmHg at 10× basal M0 (Al-Shammari et al., 2026)."
+            ),
         )
         w5, w6 = st.columns(2)
         wagner_method: Literal["linear", "bohr"] = w5.radio(

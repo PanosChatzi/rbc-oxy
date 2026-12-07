@@ -1,6 +1,7 @@
 # rbc-oxy
 
 [![CI](https://github.com/PanosChatzi/rbc-oxy/actions/workflows/ci.yml/badge.svg)](https://github.com/PanosChatzi/rbc-oxy/actions/workflows/ci.yml)
+[![Docs](https://github.com/PanosChatzi/rbc-oxy/actions/workflows/docs.yml/badge.svg)](https://panoschatzi.github.io/rbc-oxy/)
 [![PyPI](https://img.shields.io/pypi/v/rbc-oxy)](https://pypi.org/project/rbc-oxy/)
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://rbc-oxygen-metabolism.streamlit.app/)
 [![Release](https://img.shields.io/github/v/release/PanosChatzi/rbc-oxy)](https://github.com/PanosChatzi/rbc-oxy/releases)
@@ -25,12 +26,15 @@ Companion Python implementation to the R package [`PanosChatzi/erythrocyte-oxyge
   - Dash (2010, 2016) $\text{CO}_2$ speciation (`dissolved_co2_dash`, `bicarbonate_dash`, `carbamino_co2_dash`, `blood_co2_content_dash`), `haldane_shift`, and closed-buffer Van Slyke pH solver (`solve_blood_ph`).
   - Blood $\text{O}_2$ content (`blood_oxygen_content`, `blood_oxygen_content_dunn`, `blood_oxygen_content_dash`), Richardson (1993/1994) capillary transit time (`capillary_transit_time`), single-gas `simulate_capillary_offloading`, and coupled Bohr–Haldane `simulate_coupled_capillary`.
 - **Systemic $\text{O}_2$ Cascade & Wagner $\dot{V}\text{O}_{2\max}$**
-  - Altitude barometric pressure (`barometric_pressure_altitude` with `west`/`isa` models), `water_vapor_pressure`, `alveolar_po2`, `arterial_po2_from_alveolar`, Fick principle (`vo2_fick`, `fick_from_states`), and `wagner_vo2max` (`method="linear"` and exact Bohr-integrated `method="bohr"`).
-- **Dual-Backend Plotting & 6-Tab Streamlit Explorer**
+  - Altitude barometric pressure (`barometric_pressure_altitude` with `west`/`isa` models), `water_vapor_pressure`, `alveolar_po2`, `arterial_po2_from_alveolar`, Fick principle (`vo2_fick`, `fick_from_states`), and `wagner_vo2max` (`method="linear"` and exact Bohr-integrated `method="bohr"`). For exercising skeletal muscle ($10\times M_0$), biophysical fiber modeling grounds non-zero intracellular/mitochondrial sink `po2_mito = 1.0–5.0 mmHg` (Al-Shammari et al., 2026).
+- **Curated Literature Presets (`rbc_oxy.presets`)**
+  - 21 provenance-annotated `PhysiologicalState` presets (`LITERATURE_PRESETS`, `ALL_PRESETS`, `get_preset`, `get_preset_info`, `list_presets`) from 2025–2026 human exercise, hypoxia, blood-storage, inflammation, and aging studies, with explicit `defaulted_fields` flags and a stored-RBC 2,3-BPG depletion caveat (Rogers et al., 2026 vs. Rabcuka et al., 2025).
+- **Dual-Backend Plotting, Docs & 6-Tab Streamlit Explorer**
   - `plot_odc` (all 5 models), `plot_odc_shift`, `plot_odc_panel` (2×2 A.–D. journal figure + 320 DPI SVG export), `plot_capillary_profile`, `plot_coupled_capillary`, and `plot_wagner_diagram` (`backend="matplotlib"` or `"plotly"`).
-  - Interactive 6-tab Streamlit explorer (`src/rbc_oxy/app/streamlit_app.py`) covering ODC, $\text{O}_2$ Transport, Capillary Transit, Dyshemoglobins/$\text{HbF}$, $\text{CO}_2$/Haldane & Coupled Capillary, and Wagner $\dot{V}\text{O}_{2\max}$.
-- **Validated Against R `rbcOxy`**
-  - Cross-validated against R 4.4.2 golden fixtures (`tests/fixtures/*.csv`, relative tolerance $\le 10^{-11}$).
+  - Interactive 6-tab Streamlit explorer (`src/rbc_oxy/app/streamlit_app.py`) with Standard Scenarios & Literature Presets selectors, defaulted-field/stored-RBC caveats, and a "How to Cite" box.
+  - Full **MkDocs Material** documentation (`mkdocs.yml`, `docs/`) deployed via GitHub Pages.
+- **Validated Against R `rbcOxy` & Published Benchmarks**
+  - Cross-validated against R 4.4.2 golden fixtures (`tests/fixtures/*.csv`, relative tolerance $\le 10^{-11}$) and empirical human exercise, Bohr-slope, and offloading benchmarks (`tests/test_literature_validation.py`).
 
 ## Installation
 
@@ -98,11 +102,12 @@ Or run it locally:
 streamlit run src/rbc_oxy/app/streamlit_app.py
 ```
 
-## Development & Testing
+## Development, Docs & Testing
 
 ```bash
 pytest -v
 ruff check src tests
+mkdocs build --strict
 ```
 
-See [PLAN.md](PLAN.md) for the full engineering roadmap.
+See [PLAN.md](PLAN.md) for the full engineering roadmap and [CITATION.cff](CITATION.cff) for citation metadata.

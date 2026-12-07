@@ -21,6 +21,9 @@ env/
 .coverage
 htmlcov/
 
+# MkDocs build output
+site/
+
 # Jupyter
 .ipynb_checkpoints/
 

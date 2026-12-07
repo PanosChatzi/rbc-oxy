@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rbc-oxy"
-version = "0.2.0"
+version = "0.2.1"
 description = "Mathematical models and simulations of erythrocyte oxygen and CO2 metabolism: ODC models (Hill, Dash, Severinghaus, Kelman, Adair), dyshemoglobins/HbF, CO2/Haldane transport, coupled Bohr-Haldane capillary offloading, and Wagner VO2max."
 readme = "README.md"
 license = "MIT"
@@ -61,12 +61,18 @@ dev = [
     "ruff>=0.4",
     "mypy>=1.8",
 ]
+docs = [
+    "mkdocs>=1.6",
+    "mkdocs-material>=9.5",
+    "mkdocstrings[python]>=0.26",
+]
 all = [
-    "rbc-oxy[plot,app,dev]",
+    "rbc-oxy[plot,app,dev,docs]",
 ]
 
 [project.urls]
 Homepage = "https://github.com/PanosChatzi/rbc-oxy"
+Documentation = "https://panoschatzi.github.io/rbc-oxy/"
 Repository = "https://github.com/PanosChatzi/rbc-oxy"
 "R Companion Package" = "https://github.com/PanosChatzi/erythrocyte-oxygen-metabolism"
 
