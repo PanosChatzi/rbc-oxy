@@ -111,4 +111,8 @@ ruff check src tests
 mkdocs build --strict
 ```
 
+## Contributing & Support
+
+Contributions, bug reports, and model/preset requests are welcome — please see [CONTRIBUTING.md](CONTRIBUTING.md), our [Code of Conduct](CODE_OF_CONDUCT.md), and [GitHub Issues](https://github.com/PanosChatzi/rbc-oxy/issues).
+
 See [PLAN.md](PLAN.md) for the full engineering roadmap and [CITATION.cff](CITATION.cff) for citation metadata.

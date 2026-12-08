@@ -33,7 +33,11 @@ Existing open-source tools address adjacent niches rather than modular, scriptab
 
 # Software Design and Key Capabilities
 
-`rbc-oxy` follows a modular `src/` package layout with zero core runtime dependencies beyond `NumPy` and `SciPy`; visualization (`matplotlib`, `plotly`), web dashboard (`streamlit`), and documentation (`mkdocs-material`) libraries are isolated as optional extras. Every public mathematical function accepts either Python scalars or `NumPy` array-like inputs, returns a scalar `float` or `float64` `ndarray` without mutating caller arrays, enforces `math.isfinite()` / `np.isfinite()` domain validation, and packages multi-field parameter bundles and simulation outputs into immutable frozen dataclasses (`PhysiologicalState`, `DashEquilibriumResult`, `DyshemoglobinResult`, `CO2TransportResult`, `CapillaryProfileResult`, `CoupledCapillaryResult`, `FickResult`, `WagnerResult`).
+`rbc-oxy` follows a modular `src/` package layout governed by three explicit architectural tradeoffs designed for long-term scientific maintainability:
+
+- **Minimal numerical core vs. monolithic simulators:** Core modules depend strictly on `NumPy` and `SciPy`; plotting (`matplotlib`, `plotly`), web dashboard (`streamlit`), and documentation (`mkdocs-material`) libraries are isolated as optional extras and lazily imported so headless batch simulations and downstream packages remain lightweight.
+- **Explicit unit contracts and immutability:** Every public mathematical function accepts Python scalars or `NumPy` array-like inputs, returns a scalar `float` or `float64` `ndarray` without mutating caller arrays, enforces `math.isfinite()` / `np.isfinite()` domain validation, and packages multi-field inputs and outputs into immutable frozen dataclasses (`PhysiologicalState`, `DashEquilibriumResult`, `DyshemoglobinResult`, `CO2TransportResult`, `CapillaryProfileResult`, `CoupledCapillaryResult`, `FickResult`, `WagnerResult`).
+- **Reduced-order buffering and modular scope boundaries:** Coupled capillary dynamics solve a closed-buffer Van Slyke/Siggaard-Andersen plasma $\mathrm{pH}$ balance rather than a full cellular electroneutrality system, achieving fast, stable ODE integration while keeping lung-to-muscle gas transport decoupled from intracellular glycolytic/redox ODE networks.
 
 The library is organized into six core modules:
 
@@ -48,6 +52,10 @@ Automated verification combines continuous integration (`ruff` and `pytest` acro
 # Research Impact
 
 `rbc-oxy` supports mechanistic re-analysis of human exercise and oxidative-stress trials [@Chatzinikolaou2025], rapid hypothesis testing across hypoxic, acidotic, dyshemoglobinemic, and transfused-blood scenarios, and interactive graduate physiology instruction. By keeping core gas-transport physics decoupled from intracellular metabolic ODE networks, `rbc-oxy` serves as a reusable, well-tested transport layer for multiscale erythrocyte-to-skeletal-muscle modeling pipelines.
+
+# AI Usage Disclosure
+
+Generative AI coding and writing assistants (Google Antigravity / Gemini models) were used during development of `rbc-oxy` to assist with code scaffolding, unit-test generation, documentation formatting, and manuscript drafting. All physiological specifications, model selection, architectural tradeoffs, literature provenance curation, numerical verification against R `rbcOxy` golden fixtures (`rtol <= 1e-11`) and published empirical benchmarks, and final edits to source code and manuscript text were directed, reviewed, and validated by the human author, who assumes full responsibility for the software and paper.
 
 # Acknowledgements
 
