@@ -143,6 +143,48 @@ All public functions, constants, and frozen dataclasses are re-exported at the t
         - CoupledCapillaryResult
         - simulate_coupled_capillary
 
+::: rbc_oxy.capillary.resistance
+    options:
+      members:
+        - OffloadingResistanceParams
+        - membrane_offloading_resistance
+        - flowscore_offloading_resistance
+        - capillary_mtc_hct
+        - hct_mtc_scaling_factor
+        - effective_diffusing_conductance
+
+::: rbc_oxy.capillary.cth
+    options:
+      members:
+        - CTHResult
+        - gamma_transit_time_pdf
+        - simulate_cth
+
+## Coupled Hb + Mb NIRS Forward Models (`rbc_oxy.nirs`)
+
+::: rbc_oxy.nirs.myoglobin
+    options:
+      members:
+        - FiberTypePreset
+        - FIBER_TYPE_PRESETS
+        - so2_myoglobin
+        - po2_myoglobin
+        - myoglobin_oxygen_content
+
+::: rbc_oxy.nirs.forward
+    options:
+      members:
+        - NIRSOpticalConfig
+        - NIRSForwardResult
+        - predict_nirs_from_saturations
+        - predict_nirs_from_capillary
+
+::: rbc_oxy.nirs.occlusion
+    options:
+      members:
+        - ArterialOcclusionNIRSResult
+        - simulate_arterial_occlusion_nirs
+
 ## Dual-Backend Plotting (`rbc_oxy.plotting`)
 
 ::: rbc_oxy.plotting
@@ -154,4 +196,7 @@ All public functions, constants, and frozen dataclasses are re-exported at the t
         - plot_capillary_profile
         - plot_coupled_capillary
         - plot_wagner_diagram
+        - plot_cth_extraction
+        - plot_nirs_occlusion
+        - plot_nirs_decomposition
         - save_publication_figure

@@ -111,3 +111,65 @@ $$
 
 !!! tip "Exercise Mitochondrial Sink ($P_{\text{mito}}\text{O}_2$)"
     While `po2_mito=0.0 mmHg` is retained as the classic ideal-sink default for backward compatibility, biophysical fiber modeling at $10\times$ basal metabolic demand ($M_0$) places exercising skeletal-muscle intracellular $P_{\text{O}_2}$ at **`1.0–5.0 mmHg`** (Al-Shammari et al., 2026, *J Physiol*, `doi:10.1113/JP288043`).
+
+---
+
+## 6. Offloading Resistance, Hematocrit MTC & Capillary Transit-Time Heterogeneity (`rbc_oxy.capillary`)
+
+### Series-Resistance Partition & Stievano Hematocrit MTC (`rbc_oxy.capillary.resistance`)
+
+Total microvascular diffusing conductance $D_{\text{eff}}$ couples intracapillary resistance $R_{\text{intracap}} = (R_{\text{mem}} \cdot R_{\tau}) / s_{\text{Hct}}$ in series with fixed extracapillary tissue resistance $(1 - f_{\text{RBC}})$:
+
+$$
+R_{\text{mem}} = (1 - f_{\text{mem}}) + f_{\text{mem}} \frac{P_{M,\text{ref}}}{P_M},
+\qquad
+R_{\tau} = \frac{\tau_{\text{offload}}}{\tau_{\text{ref}}},
+\qquad
+s_{\text{Hct}}(H) = \frac{K(H)}{K_{\text{ref}}}
+$$
+
+$$
+K(H) = K_0 + (K_{\text{ref}} - K_0)\frac{H (H_{\text{ref}} + H_{1/2})}{H_{\text{ref}}(H + H_{1/2})},
+\qquad
+D_{\text{eff}} = \frac{D_0}{(1 - f_{\text{RBC}}) + f_{\text{RBC}} R_{\text{intracap}}}
+$$
+
+- **Membrane $\text{O}_2$ permeability:** $P_{M,\text{ref}} = 0.1546\;\text{cm/s}$, $f_{\text{mem}} = 0.33$ (Zhao et al., 2025; Occhipinti et al., 2025).
+- **Single-cell `FlowScore` / $\tau_{\text{offload}}$:** $\tau_{\text{ref}} = 1.0\;\text{s}$ fresh vs. $1.28\text{–}1.66\;\text{s}$ stored (Rabcuka et al., 2025).
+- **Hematocrit-dependent MTC:** $K_{\text{ref}} = 2.67\times 10^{-8}\;\text{m}^3\;\text{O}_2/(\text{s}\cdot\text{mmHg}\cdot\text{m}^2)$ at $H_t = 0.31$, regularization limit $K_0 = 6.5\times 10^{-10}$, $H_{1/2} = 0.25$ (Stievano et al., 2026).
+
+### Gamma Capillary Transit-Time Heterogeneity (`rbc_oxy.capillary.cth`)
+
+`simulate_cth` integrates Jespersen & Østergaard (2012) Gamma-distributed transit times ($\alpha = (\text{MTT}/\text{CTH})^2$, $\beta = \text{MTT}/\text{CTH}^2$) over flow-weighted capillary exit contents:
+
+$$
+C_{v,\text{O}_2} = \int_0^\infty h(\tau)\, C_{\text{O}_2,\text{exit}}(\tau)\,d\tau,
+\qquad
+\text{Extraction Penalty} = \text{OER}_{\text{hom}}(\text{MTT}) - \text{OER}_{\text{eff}}
+$$
+
+---
+
+## 7. Coupled $\text{Hb} + \text{Mb}$ CW-NIRS Forward Model (`rbc_oxy.nirs`)
+
+### Optical Compartment & Myoglobin Equilibrium (`rbc_oxy.nirs.myoglobin`, `rbc_oxy.nirs.forward`)
+
+Myoglobin saturation follows non-cooperative hyperbolic binding with $P_{50,\text{Mb}} = 5.3\;\text{mmHg}$ and fiber-type $[\text{Mb}]$ anchors (`type_i`, `type_iia`, `type_iibx`, `mixed_vl`; Al-Shammari et al., 2026):
+
+$$
+S_{\text{O}_2,\text{Mb}}(P_{\text{O}_2,\text{tis}}) = \frac{P_{\text{O}_2,\text{tis}}}{P_{\text{O}_2,\text{tis}} + P_{50,\text{Mb}}},
+\qquad
+\text{TSI\%} = 100 \cdot \frac{[\text{O}_2\text{Hb}] + [\text{O}_2\text{Mb}]}{[\text{tHb}] + [\text{tMb}]}
+$$
+
+where all chromophore concentrations are reported as **heme-equivalent** $\mu\text{M}$ in interrogated muscle (4 hemes/tetramer for $\text{Hb}$, 1 heme/monomer for $\text{Mb}$).
+
+### Zero-Flow Arterial Occlusion ODE (`rbc_oxy.nirs.occlusion`)
+
+At $\dot{Q} = 0$ (e.g., 5-min `occ5`), closed capillary-to-tissue $\text{O}_2$ transfer couples to Michaelis–Menten mitochondrial consumption ($P_c = 0.5\;\text{mmHg}$, $\alpha_{\text{tis}} = 3.89\times 10^{-5}\;\text{mL O}_2/(\text{mL}\cdot\text{mmHg})$):
+
+$$
+\frac{dP_{\text{cap}}}{dt} = \frac{-0.01 D_{\text{eff}}(P_{\text{cap}} - P_{\text{tis}})}{\beta_b(P_{\text{cap}})},
+\qquad
+\frac{dP_{\text{tis}}}{dt} = \frac{\frac{f_b}{1 - f_b}\,0.01 D_{\text{eff}}(P_{\text{cap}} - P_{\text{tis}}) - M_0 \frac{P_{\text{tis}}}{P_{\text{tis}} + P_c}}{\beta_t(P_{\text{tis}})}
+$$

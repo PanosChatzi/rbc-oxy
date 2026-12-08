@@ -15,12 +15,18 @@ from typing import Any
 import numpy as np
 
 from rbc_oxy.capillary.coupled import CoupledCapillaryResult
+from rbc_oxy.capillary.cth import CTHResult, gamma_transit_time_pdf
 from rbc_oxy.capillary.kinetics import CapillaryProfileResult
+from rbc_oxy.nirs.forward import NIRSForwardResult
+from rbc_oxy.nirs.occlusion import ArterialOcclusionNIRSResult
 from rbc_oxy.plotting._common import (
     DEFAULT_PALETTE,
     ODCCurveData,
     ODCPanelSpec,
     ODCShiftData,
+    normalize_cth_results,
+    normalize_nirs_forward_results,
+    normalize_nirs_occlusion_results,
     normalize_odc_panels,
     normalize_wagner_results,
     require_matplotlib,
@@ -695,3 +701,351 @@ def save_publication_figure(
         transparent=transparent,
     )
     return out_path
+
+
+def plot_cth_extraction_mpl(
+    results: CTHResult | Sequence[CTHResult] | Mapping[str, CTHResult],
+    *,
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool = False,
+    figsize: tuple[float, float] = (10.2, 4.4),
+) -> tuple[Any, Any]:
+    """Render Gamma CTH transit-time distribution and OER penalty with Matplotlib."""
+    items = normalize_cth_results(results)
+    plt = require_matplotlib()
+    fig, axes = plt.subplots(1, 2, figsize=figsize)
+    ax_pdf, ax_oer = axes[0], axes[1]
+
+    c0, c1 = DEFAULT_PALETTE[0], DEFAULT_PALETTE[1]
+    palette = DEFAULT_PALETTE
+
+    if len(items) == 1:
+        _, res = items[0]
+        if res.cth_s > 0.0 and np.all(np.isfinite(res.pdf_values)):
+            tau_max = max(float(res.tau_nodes_s[-1]), res.mtt_s + 3.0 * res.cth_s)
+            tau_grid = np.linspace(1e-4, tau_max, 300, dtype=np.float64)
+            pdf_grid = np.asarray(
+                gamma_transit_time_pdf(tau_grid, mtt_s=res.mtt_s, cth_s=res.cth_s),
+                dtype=np.float64,
+            )
+            ax_pdf.plot(
+                tau_grid,
+                pdf_grid,
+                color=c0,
+                linewidth=2.2,
+                label="Transit-time PDF h(τ)",
+            )
+            ax_pdf.fill_between(tau_grid, 0.0, pdf_grid, color=c0, alpha=0.12)
+        else:
+            ax_pdf.axvline(
+                res.mtt_s,
+                color=c0,
+                linewidth=2.4,
+                label=f"Homogeneous τ={res.mtt_s:.2f} s",
+            )
+        ax_pdf.axvline(
+            res.mtt_s,
+            color="black",
+            linestyle=":",
+            linewidth=1.2,
+            label=f"MTT={res.mtt_s:.2f} s",
+        )
+        _apply_journal_style(
+            ax_pdf,
+            xlabel="Capillary transit time τ (s)",
+            ylabel="Probability density h(τ) (s⁻¹)",
+            title="Gamma Transit-Time Distribution",
+            grid=grid,
+        )
+        ax_pdf_r = ax_pdf.twinx()
+        ln_s = ax_pdf_r.plot(
+            res.tau_nodes_s,
+            res.exit_so2 * 100.0,
+            color=c1,
+            linestyle="--",
+            marker="o",
+            markersize=3.5,
+            linewidth=1.8,
+            label="Exit SO2 (%)",
+        )
+        ax_pdf_r.spines["top"].set_visible(False)
+        ax_pdf_r.spines["right"].set_color(c1)
+        ax_pdf_r.tick_params(axis="y", colors=c1, labelsize=10)
+        ax_pdf_r.set_ylabel("Exit SO2 (%)", fontsize=11, fontweight="bold", color=c1)
+        ax_pdf_r.set_ylim(0.0, 100.0)
+        if show_legend:
+            h1, l1 = ax_pdf.get_legend_handles_labels()
+            h2, l2 = ln_s, [ln.get_label() for ln in ln_s]
+            ax_pdf.legend(h1 + h2, l1 + l2, frameon=False, loc="best", fontsize=8.5)
+
+        bars = ["Homogeneous\n(CTH=0)", f"CTH={res.cth_s:.2f} s\n(CV={res.cv:.2f})"]
+        vals = [res.oer_homogeneous * 100.0, res.oer_effective * 100.0]
+        ax_oer.bar(
+            bars, vals, color=[c0, c1], width=0.52, edgecolor="black", linewidth=0.8
+        )
+        _apply_journal_style(
+            ax_oer,
+            xlabel="Microvascular flow regime",
+            ylabel="Oxygen extraction ratio (%)",
+            title="CTH Functional Shunting Penalty",
+            grid=grid,
+        )
+        ax_oer.set_ylim(0.0, max(vals) * 1.25 if max(vals) > 0.0 else 100.0)
+        ax_oer.annotate(
+            f"ΔOER = {-res.extraction_penalty * 100.0:+.2f}%\n"
+            f"({-res.relative_extraction_penalty_pct:+.1f}% rel.)",
+            xy=(1, vals[1]),
+            xytext=(0.55, max(vals) * 1.07 if max(vals) > 0.0 else 50.0),
+            fontsize=9.5,
+            fontweight="bold",
+            color=c1,
+        )
+    else:
+        cth_vals: list[float] = []
+        oer_eff_vals: list[float] = []
+        oer_hom_ref = items[0][1].oer_homogeneous * 100.0
+        for idx, (lbl, res) in enumerate(items):
+            col = palette[idx % len(palette)]
+            if res.cth_s > 0.0 and np.all(np.isfinite(res.pdf_values)):
+                tau_max = max(float(res.tau_nodes_s[-1]), res.mtt_s + 3.0 * res.cth_s)
+                tau_grid = np.linspace(1e-4, tau_max, 300, dtype=np.float64)
+                pdf_grid = np.asarray(
+                    gamma_transit_time_pdf(tau_grid, mtt_s=res.mtt_s, cth_s=res.cth_s),
+                    dtype=np.float64,
+                )
+                ax_pdf.plot(tau_grid, pdf_grid, color=col, linewidth=2.0, label=lbl)
+            else:
+                ax_pdf.axvline(
+                    res.mtt_s, color=col, linestyle="--", linewidth=2.0, label=lbl
+                )
+            cth_vals.append(res.cth_s)
+            oer_eff_vals.append(res.oer_effective * 100.0)
+
+        _apply_journal_style(
+            ax_pdf,
+            xlabel="Capillary transit time τ (s)",
+            ylabel="Probability density h(τ) (s⁻¹)",
+            title="Gamma Transit-Time Distributions",
+            grid=grid,
+        )
+        if show_legend:
+            ax_pdf.legend(frameon=False, loc="best", fontsize=8.5)
+
+        order = np.argsort(cth_vals)
+        cth_sorted = np.asarray(cth_vals, dtype=np.float64)[order]
+        oer_sorted = np.asarray(oer_eff_vals, dtype=np.float64)[order]
+        ax_oer.plot(
+            cth_sorted,
+            oer_sorted,
+            color=c1,
+            marker="o",
+            linewidth=2.2,
+            label="Flow-weighted OER",
+        )
+        ax_oer.axhline(
+            oer_hom_ref,
+            color=c0,
+            linestyle="--",
+            linewidth=1.5,
+            label=f"Homogeneous limit ({oer_hom_ref:.1f}%)",
+        )
+        _apply_journal_style(
+            ax_oer,
+            xlabel="CTH (SD of transit time, s)",
+            ylabel="Oxygen extraction ratio (%)",
+            title="OER Decline vs. Transit-Time Heterogeneity",
+            grid=grid,
+        )
+        if show_legend:
+            ax_oer.legend(frameon=False, loc="best", fontsize=8.5)
+
+    if title:
+        fig.suptitle(title, fontsize=13.5, fontweight="bold", color="black")
+        fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.94))
+    else:
+        fig.tight_layout()
+    return fig, axes
+
+
+def plot_nirs_occlusion_mpl(
+    results: ArterialOcclusionNIRSResult
+    | Sequence[ArterialOcclusionNIRSResult]
+    | Mapping[str, ArterialOcclusionNIRSResult],
+    *,
+    show_components: bool = True,
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool = False,
+    figsize: tuple[float, float] = (10.2, 4.4),
+) -> tuple[Any, Any]:
+    """Render zero-flow arterial occlusion CW-NIRS trajectories with Matplotlib."""
+    items = normalize_nirs_occlusion_results(results)
+    plt = require_matplotlib()
+    fig, axes = plt.subplots(1, 2, figsize=figsize)
+    ax_deoxy, ax_tsi = axes[0], axes[1]
+    palette = DEFAULT_PALETTE
+
+    if len(items) == 1:
+        _, res = items[0]
+        t = res.time_s
+        ax_deoxy.plot(
+            t,
+            res.delta_deoxy_heme_um,
+            color=palette[0],
+            linewidth=2.3,
+            label="ΔDeoxy-Heme (Hb+Mb)",
+        )
+        if show_components:
+            ax_deoxy.plot(
+                t,
+                res.delta_hhb_um,
+                color=palette[1],
+                linestyle="--",
+                linewidth=1.9,
+                label="ΔHHb (capillary Hb)",
+            )
+            delta_hmb = res.hmb_um - res.hmb_um[0]
+            ax_deoxy.plot(
+                t,
+                delta_hmb,
+                color=palette[2],
+                linestyle=":",
+                linewidth=1.9,
+                label="ΔHMb (tissue Mb)",
+            )
+        ax_tsi.plot(t, res.tsi_pct, color=palette[1], linewidth=2.3, label="TSI (%)")
+    else:
+        for idx, (lbl, res) in enumerate(items):
+            col = palette[idx % len(palette)]
+            t = res.time_s
+            ax_deoxy.plot(
+                t,
+                res.delta_deoxy_heme_um,
+                color=col,
+                linewidth=2.1,
+                label=f"{lbl} (Hb+Mb)",
+            )
+            if show_components:
+                ax_deoxy.plot(
+                    t,
+                    res.delta_hhb_um,
+                    color=col,
+                    linestyle="--",
+                    linewidth=1.5,
+                    alpha=0.85,
+                    label=f"{lbl} (ΔHHb)",
+                )
+            ax_tsi.plot(t, res.tsi_pct, color=col, linewidth=2.1, label=lbl)
+
+    _apply_journal_style(
+        ax_deoxy,
+        xlabel="Occlusion time (s)",
+        ylabel="ΔDeoxy-heme concentration (µM)",
+        title="Arterial Occlusion Deoxy-Heme Kinetics",
+        grid=grid,
+    )
+    ax_deoxy.set_xlim(left=0.0)
+    if show_legend:
+        ax_deoxy.legend(frameon=False, loc="best", fontsize=8.5)
+
+    _apply_journal_style(
+        ax_tsi,
+        xlabel="Occlusion time (s)",
+        ylabel="Tissue Saturation Index (%)",
+        title="Muscle TSI% Desaturation Trajectory",
+        grid=grid,
+    )
+    ax_tsi.set_xlim(left=0.0)
+    ax_tsi.set_ylim(0.0, 100.0)
+    if show_legend:
+        ax_tsi.legend(frameon=False, loc="best", fontsize=8.5)
+
+    if title:
+        fig.suptitle(title, fontsize=13.5, fontweight="bold", color="black")
+        fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.94))
+    else:
+        fig.tight_layout()
+    return fig, axes
+
+
+def plot_nirs_decomposition_mpl(
+    results: NIRSForwardResult
+    | Sequence[NIRSForwardResult]
+    | Mapping[str, NIRSForwardResult],
+    *,
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool = False,
+    figsize: tuple[float, float] = (7.6, 4.6),
+) -> tuple[Any, Any]:
+    """Render stacked CW-NIRS Hb + Mb heme decomposition bar chart with Matplotlib."""
+    items = normalize_nirs_forward_results(results)
+    plt = require_matplotlib()
+    fig, ax = plt.subplots(figsize=figsize)
+
+    labels = [lbl for lbl, _ in items]
+    x = np.arange(len(items), dtype=np.float64)
+    o2hb = np.array([r.o2hb_um for _, r in items], dtype=np.float64)
+    hhb = np.array([r.hhb_um for _, r in items], dtype=np.float64)
+    o2mb = np.array([r.o2mb_um for _, r in items], dtype=np.float64)
+    hmb = np.array([r.hmb_um for _, r in items], dtype=np.float64)
+
+    width = 0.55 if len(items) > 1 else 0.38
+    b1 = o2hb
+    b2 = b1 + hhb
+    b3 = b2 + o2mb
+
+    ax.bar(x, o2hb, width=width, color="#D55E00", label="O2Hb (Hb)")
+    ax.bar(x, hhb, width=width, bottom=b1, color="#5E3C99", label="HHb (Hb)")
+    ax.bar(
+        x,
+        o2mb,
+        width=width,
+        bottom=b2,
+        color="#E66101",
+        hatch="//",
+        edgecolor="white",
+        label="O2Mb (Mb)",
+    )
+    ax.bar(
+        x,
+        hmb,
+        width=width,
+        bottom=b3,
+        color="#0072B2",
+        hatch="//",
+        edgecolor="white",
+        label="HMb (Mb)",
+    )
+
+    totals = b3 + hmb
+    for idx, (_, res) in enumerate(items):
+        ax.text(
+            x[idx],
+            totals[idx] * 1.02 if totals[idx] > 0.0 else 1.0,
+            f"TSI {res.tsi_pct:.1f}%\n(Hb {res.hb_signal_fraction * 100:.0f}% / "
+            f"Mb {res.mb_signal_fraction * 100:.0f}%)",
+            ha="center",
+            va="bottom",
+            fontsize=8.5,
+            fontweight="bold",
+            color="black",
+        )
+
+    _apply_journal_style(
+        ax,
+        xlabel="Condition",
+        ylabel="Heme-equivalent concentration (µM)",
+        title=title or "CW-NIRS Hb + Mb Chromophore Decomposition",
+        grid=grid,
+    )
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels)
+    if np.max(totals) > 0.0:
+        ax.set_ylim(0.0, float(np.max(totals)) * 1.18)
+    if show_legend:
+        ax.legend(frameon=False, loc="upper right", fontsize=8.5, ncol=2)
+
+    fig.tight_layout()
+    return fig, ax

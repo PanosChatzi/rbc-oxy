@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rbc-oxy"
-version = "0.2.1"
-description = "Mathematical models and simulations of erythrocyte oxygen and CO2 metabolism: ODC models (Hill, Dash, Severinghaus, Kelman, Adair), dyshemoglobins/HbF, CO2/Haldane transport, coupled Bohr-Haldane capillary offloading, and Wagner VO2max."
+version = "0.3.0"
+description = "Mathematical models and simulations of erythrocyte oxygen and CO2 metabolism: ODC models (Hill, Dash, Severinghaus, Kelman, Adair), dyshemoglobins/HbF, CO2/Haldane transport, coupled Bohr-Haldane capillary offloading, membrane resistance, Gamma CTH, Hb+Mb NIRS forward models, and Wagner VO2max."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -27,6 +27,10 @@ keywords = [
     "dyshemoglobin",
     "vo2max",
     "wagner-diagram",
+    "capillary-transit-time-heterogeneity",
+    "nirs",
+    "myoglobin",
+    "oxygen-offloading",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -52,7 +56,7 @@ plot = [
     "plotly>=5.18",
 ]
 app = [
-    "streamlit>=1.30",
+    "streamlit>=1.50",
     "plotly>=5.18",
     "matplotlib>=3.7",
 ]

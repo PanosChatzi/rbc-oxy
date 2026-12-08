@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
@@ -9,11 +10,16 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
 
+from rbc_oxy.capillary.resistance import (
+    OffloadingResistanceParams,
+    resolve_conductance_with_resistance,
+)
 from rbc_oxy.constants import (
     HUFNER_CONSTANT,
     O2_SOLUBILITY_PLASMA,
     STANDARD_ARTERIAL_PO2,
     STANDARD_HB_G_DL,
+    STANDARD_HCT,
     STANDARD_HILL_N,
     STANDARD_P50,
     PhysiologicalState,
@@ -61,6 +67,59 @@ class CapillaryProfileResult:
     model: str
 
 
+def _solve_kinetics_ivp(
+    *,
+    po2_arterial: float,
+    po2_tissue: float,
+    t_end_s: float,
+    d_eff: float,
+    model: Literal["dash", "hill"],
+    state: PhysiologicalState | None,
+    p50: float,
+    hill_n: float,
+    hufner: float,
+    solubility: float,
+    t_eval: NDArray[np.float64] | None = None,
+    dense_output: bool = False,
+):
+    """Integrate the autonomous 1D capillary O2 offloading ODE."""
+    hb_g_dl = state.hb_g_dl if state is not None else STANDARD_HB_G_DL
+
+    def so2_scalar(p: float) -> float:
+        p_safe = max(p, 0.0)
+        if model == "dash":
+            return float(so2_dash(p_safe, state=state))
+        return float(so2_hill(p_safe, p50=p50, n=hill_n))
+
+    def capacitance(p: float) -> float:
+        eps = max(1e-5 * p, 1e-6)
+        p_lo = max(p - eps, 0.0)
+        p_hi = p + eps
+        dso2_dp = (so2_scalar(p_hi) - so2_scalar(p_lo)) / (p_hi - p_lo)
+        return hb_g_dl * hufner * dso2_dp + solubility
+
+    def rhs(_t: float, y: NDArray[np.float64]) -> list[float]:
+        p = max(float(y[0]), 0.0)
+        driving = max(p - po2_tissue, 0.0)
+        if driving == 0.0 or d_eff == 0.0:
+            return [0.0]
+        return [-(d_eff * driving) / capacitance(p)]
+
+    sol = solve_ivp(
+        rhs,
+        (0.0, float(t_end_s)),
+        [float(po2_arterial)],
+        t_eval=t_eval,
+        dense_output=dense_output,
+        method="RK45",
+        rtol=1e-8,
+        atol=1e-10,
+    )
+    if not sol.success:
+        raise RuntimeError(f"Capillary ODE integration failed: {sol.message}")
+    return sol
+
+
 def simulate_capillary_offloading(
     po2_arterial: float = STANDARD_ARTERIAL_PO2,
     po2_tissue: float = 20.0,
@@ -74,6 +133,8 @@ def simulate_capillary_offloading(
     hufner: float = HUFNER_CONSTANT,
     solubility: float = O2_SOLUBILITY_PLASMA,
     n_points: int = 101,
+    resistance: OffloadingResistanceParams | None = None,
+    hct_mtc_scaling: bool = False,
 ) -> CapillaryProfileResult:
     """Simulate dynamic capillary O2 unloading along an erythrocyte transit path.
 
@@ -81,16 +142,18 @@ def simulate_capillary_offloading(
 
     .. math::
 
-        \\frac{dC_{\\text{O}_2}}{dt} = -D_{\\text{O}_2}
+        \\frac{dC_{\\text{O}_2}}{dt} = -D_{\\text{eff}}
         \\left(P_{\\text{O}_2}(t) - P_{\\text{O}_2,\\text{tissue}}\\right),
         \\qquad
         \\frac{dP_{\\text{O}_2}}{dt} =
-        \\frac{-D_{\\text{O}_2}
+        \\frac{-D_{\\text{eff}}
         \\left(P_{\\text{O}_2} - P_{\\text{O}_2,\\text{tissue}}\\right)}
         {\\beta(P_{\\text{O}_2})}
 
     where :math:`\\beta(P_{\\text{O}_2}) = dC_{\\text{O}_2} / dP_{\\text{O}_2}` is the
-    local effective blood O2 capacitance evaluated from the selected ODC model.
+    local effective blood O2 capacitance evaluated from the selected ODC model and
+    :math:`D_{\\text{eff}}` optionally incorporates RBC membrane permeability,
+    ``FlowScore`` / ``tau_offload`` resistance, and hematocrit-dependent MTC scaling.
 
     Parameters
     ----------
@@ -119,6 +182,14 @@ def simulate_capillary_offloading(
         Bunsen O2 solubility in mL O2 / dL blood / mmHg (must be > 0).
     n_points : int, default=101
         Number of evaluation points along the capillary profile (must be >= 2).
+    resistance : OffloadingResistanceParams, optional
+        Optional intracapillary resistance parameters (membrane O2 permeability,
+        ``tau_offload_s``, Hct scaling, and series partition fraction). When
+        omitted and ``hct_mtc_scaling=False``, ``diffusing_conductance`` is used
+        unmodified.
+    hct_mtc_scaling : bool, default=False
+        If True, scale ``diffusing_conductance`` with Stievano (2026) Hct-MTC
+        using ``resistance.hct`` (if provided) or ``state.hct`` (else 0.45).
 
     Returns
     -------
@@ -126,63 +197,57 @@ def simulate_capillary_offloading(
         Frozen result object containing time, fractional distance, PO2, SO2,
         CO2 profiles, unloaded O2, and extraction ratio.
     """
-    if po2_arterial <= 0.0:
+    if not math.isfinite(po2_arterial) or po2_arterial <= 0.0:
         raise ValueError("po2_arterial must be strictly positive (> 0 mmHg).")
-    if po2_tissue < 0.0:
+    if not math.isfinite(po2_tissue) or po2_tissue < 0.0:
         raise ValueError("po2_tissue must be non-negative (>= 0 mmHg).")
     if po2_arterial < po2_tissue:
         raise ValueError("po2_arterial must be >= po2_tissue.")
-    if transit_time_s <= 0.0:
+    if not math.isfinite(transit_time_s) or transit_time_s <= 0.0:
         raise ValueError("transit_time_s must be strictly positive (> 0 s).")
-    if diffusing_conductance < 0.0:
+    if not math.isfinite(diffusing_conductance) or diffusing_conductance < 0.0:
         raise ValueError("diffusing_conductance must be non-negative (>= 0).")
     if model not in ("dash", "hill"):
         raise ValueError(f"model must be 'dash' or 'hill', got {model!r}.")
-    if p50 <= 0.0:
+    if not math.isfinite(p50) or p50 <= 0.0:
         raise ValueError("p50 must be strictly positive (> 0 mmHg).")
-    if hill_n <= 0.0:
+    if not math.isfinite(hill_n) or hill_n <= 0.0:
         raise ValueError("hill_n must be strictly positive (> 0).")
-    if hufner <= 0.0:
+    if not math.isfinite(hufner) or hufner <= 0.0:
         raise ValueError("hufner must be strictly positive (> 0).")
-    if solubility <= 0.0:
+    if not math.isfinite(solubility) or solubility <= 0.0:
         raise ValueError("solubility must be strictly positive (> 0).")
-    if n_points < 2:
+    if (
+        isinstance(n_points, bool)
+        or not isinstance(n_points, (int, np.integer))
+        or n_points < 2
+    ):
         raise ValueError("n_points must be >= 2.")
 
     hb_g_dl = state.hb_g_dl if state is not None else STANDARD_HB_G_DL
-
-    def so2_scalar(p: float) -> float:
-        p_safe = max(p, 0.0)
-        if model == "dash":
-            return float(so2_dash(p_safe, state=state))
-        return float(so2_hill(p_safe, p50=p50, n=hill_n))
-
-    def capacitance(p: float) -> float:
-        eps = max(1e-5 * p, 1e-6)
-        p_lo = max(p - eps, 0.0)
-        p_hi = p + eps
-        dso2_dp = (so2_scalar(p_hi) - so2_scalar(p_lo)) / (p_hi - p_lo)
-        return hb_g_dl * hufner * dso2_dp + solubility
-
-    def rhs(_t: float, y: NDArray[np.float64]) -> list[float]:
-        p = max(float(y[0]), 0.0)
-        driving = max(p - po2_tissue, 0.0)
-        if driving == 0.0 or diffusing_conductance == 0.0:
-            return [0.0]
-        return [-(diffusing_conductance * driving) / capacitance(p)]
-
-    t_eval = np.linspace(0.0, float(transit_time_s), n_points, dtype=np.float64)
-    sol = solve_ivp(
-        rhs,
-        (0.0, float(transit_time_s)),
-        [float(po2_arterial)],
-        t_eval=t_eval,
-        method="RK45",
-        rtol=1e-8,
-        atol=1e-10,
+    state_hct = state.hct if state is not None else STANDARD_HCT
+    d_eff = resolve_conductance_with_resistance(
+        float(diffusing_conductance),
+        resistance=resistance,
+        hct_mtc_scaling=hct_mtc_scaling,
+        state_hct=state_hct,
     )
-    if not sol.success:
-        raise RuntimeError(f"Capillary ODE integration failed: {sol.message}")
+
+    t_eval = np.linspace(0.0, float(transit_time_s), int(n_points), dtype=np.float64)
+    sol = _solve_kinetics_ivp(
+        po2_arterial=po2_arterial,
+        po2_tissue=po2_tissue,
+        t_end_s=float(transit_time_s),
+        d_eff=d_eff,
+        model=model,
+        state=state,
+        p50=p50,
+        hill_n=hill_n,
+        hufner=hufner,
+        solubility=solubility,
+        t_eval=t_eval,
+        dense_output=False,
+    )
 
     po2_prof = np.maximum(np.asarray(sol.y[0], dtype=np.float64), 0.0)
     if model == "dash":

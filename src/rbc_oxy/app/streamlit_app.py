@@ -38,6 +38,36 @@ MODEL_LABELS: dict[ModelName, str] = {
     "adair": "Adair (1925)",
 }
 
+EXPLORER_SECTIONS: dict[str, tuple[tuple[str, str], ...]] = {
+    "Hemoglobin & Blood": (
+        ("odc", "Oxygen Dissociation Curve"),
+        ("dyshb", "Dyshemoglobins & Classic Models"),
+        ("transport", "Blood O2 Transport"),
+    ),
+    "Capillary & NIRS": (
+        ("capillary", "Capillary Offloading"),
+        ("coupled", "Coupled O2-CO2-pH"),
+        ("nirs", "CTH, Resistance & NIRS"),
+    ),
+    "Systemic VO2max": (("wagner", "Wagner VO2max & Altitude"),),
+}
+
+#: Icon and one-line description shown for each physiological scale.
+SECTION_META: dict[str, tuple[str, str]] = {
+    "Hemoglobin & Blood": (
+        "🩸",
+        "Hemoglobin-O2 affinity, dyshemoglobins, and blood O2 content.",
+    ),
+    "Capillary & NIRS": (
+        "🧬",
+        "Microvascular offloading, transit-time heterogeneity, and muscle NIRS.",
+    ),
+    "Systemic VO2max": (
+        "🏃",
+        "Whole-body convective-diffusive O2 transport and altitude.",
+    ),
+}
+
 _STATE_ODC_MODELS: dict[str, tuple[Callable[..., Any], Callable[..., Any], str]] = {
     "dash": (
         rbc.p50_dash,
@@ -102,7 +132,7 @@ CITATION_BIBTEX: str = (
     "  author  = {Chatzinikolaou, Panagiotis N.},\n"
     "  title   = {{rbc-oxy}: Mathematical modeling of erythrocyte oxygen "
     "and CO2 metabolism in Python},\n"
-    "  version = {0.2.1},\n"
+    "  version = {0.3.0},\n"
     "  year    = {2026},\n"
     "  doi     = {10.5281/zenodo.24942458},\n"
     "  url     = {https://github.com/PanosChatzi/rbc-oxy},\n"
@@ -693,6 +723,214 @@ def compute_wagner_tab(
     }
 
 
+def compute_microvascular_nirs_tab(
+    state: PhysiologicalState,
+    *,
+    po2_arterial: float = 95.0,
+    po2_tissue: float = 20.0,
+    mtt_s: float = 0.75,
+    cth_s: float = 0.25,
+    cth_mode: Literal["coupled", "kinetics"] = "coupled",
+    membrane_permeability_cm_s: float = rbc.STANDARD_MEMBRANE_PERMEABILITY_CM_S,
+    tau_offload_s: float = rbc.STANDARD_TAU_OFFLOAD_S,
+    rbc_resistance_fraction: float = rbc.STANDARD_RBC_RESISTANCE_FRACTION,
+    hct_mtc_scaling: bool = False,
+    fiber_type: rbc.FiberTypeName = "mixed_vl",
+    blood_volume_fraction: float = 0.03,
+    t_occ_s: float = 300.0,
+    vo2_tissue_ml_o2_ml_s: float = 5.0e-5,
+) -> dict[str, Any]:
+    """Compute Tab 7 data: CTH, offloading resistance, flowing NIRS, and occlusion."""
+    res_params = rbc.OffloadingResistanceParams(
+        membrane_permeability_cm_s=membrane_permeability_cm_s,
+        tau_offload_s=tau_offload_s,
+        hct=state.hct if hct_mtc_scaling else None,
+        rbc_resistance_fraction=rbc_resistance_fraction,
+    )
+    d_eff = float(rbc.effective_diffusing_conductance(0.25, params=res_params))
+
+    cth_res = rbc.simulate_cth(
+        po2_arterial=po2_arterial,
+        po2_tissue=po2_tissue,
+        mtt_s=mtt_s,
+        cth_s=cth_s,
+        mode=cth_mode,
+        state=state,
+        resistance=res_params,
+        hct_mtc_scaling=hct_mtc_scaling,
+        n_quad=24,
+    )
+
+    cfg = rbc.NIRSOpticalConfig(
+        blood_volume_fraction=blood_volume_fraction,
+        fiber_type=fiber_type,
+    )
+    nirs_flowing = rbc.predict_nirs_from_capillary(
+        cth_res,
+        po2_tissue=po2_tissue,
+        state=state,
+        config=cfg,
+    )
+
+    occ_base = rbc.simulate_arterial_occlusion_nirs(
+        t_occ_s=t_occ_s,
+        vo2_tissue_ml_o2_ml_s=vo2_tissue_ml_o2_ml_s,
+        state=state,
+        config=cfg,
+        n_points=151,
+    )
+    occ_res = rbc.simulate_arterial_occlusion_nirs(
+        t_occ_s=t_occ_s,
+        vo2_tissue_ml_o2_ml_s=vo2_tissue_ml_o2_ml_s,
+        state=state,
+        resistance=res_params,
+        hct_mtc_scaling=hct_mtc_scaling,
+        config=cfg,
+        n_points=151,
+    )
+
+    occ_map = {"Baseline (WT/Fresh)": occ_base, "Current Resistance": occ_res}
+
+    fig_cth_plotly = rbc.plot_cth_extraction(
+        cth_res,
+        backend="plotly",
+        title="Gamma CTH Distribution & O2 Extraction Penalty",
+    )
+    fig_cth_mpl, _ = rbc.plot_cth_extraction(
+        cth_res,
+        backend="matplotlib",
+        title="Gamma CTH Distribution & O2 Extraction Penalty",
+    )
+
+    fig_occ_plotly = rbc.plot_nirs_occlusion(
+        occ_map,
+        backend="plotly",
+        title="Zero-Flow Arterial Occlusion (Hb + Mb) NIRS Forward Model",
+    )
+    fig_occ_mpl, _ = rbc.plot_nirs_occlusion(
+        occ_map,
+        backend="matplotlib",
+        title="Zero-Flow Arterial Occlusion (Hb + Mb) NIRS Forward Model",
+    )
+
+    fig_decomp_plotly = rbc.plot_nirs_decomposition(
+        {"Flowing CTH": nirs_flowing},
+        backend="plotly",
+        title="Flowing Steady-State CW-NIRS Hb + Mb Decomposition",
+    )
+
+    return {
+        "resistance_params": res_params,
+        "effective_conductance": d_eff,
+        "cth_result": cth_res,
+        "nirs_flowing": nirs_flowing,
+        "occ_baseline": occ_base,
+        "occ_current": occ_res,
+        "fig_cth_plotly": fig_cth_plotly,
+        "fig_occ_plotly": fig_occ_plotly,
+        "fig_decomp_plotly": fig_decomp_plotly,
+        "svg_cth_bytes": _render_svg_bytes(fig_cth_mpl),
+        "svg_occ_bytes": _render_svg_bytes(fig_occ_mpl),
+    }
+
+
+def _section_label(section: str) -> str:
+    """Return the icon-prefixed display label for a physiological scale."""
+    icon, _ = SECTION_META[section]
+    return f"{icon} {section}"
+
+
+def _render_cascade_nav() -> str:
+    """Render the guided 2-step physiological cascade navigator.
+
+    Step 1 selects the physiological scale (top bar); Step 2 selects a module
+    from the sub-view bar that belongs to that scale only. Returns the active
+    view identifier.
+    """
+    section_names = list(EXPLORER_SECTIONS.keys())
+    default_sec = st.session_state.get("rbc_nav_section", section_names[0])
+    if default_sec not in EXPLORER_SECTIONS:
+        default_sec = section_names[0]
+
+    seg_fn = getattr(st, "segmented_control", None)
+    pills_fn = getattr(st, "pills", None)
+
+    with st.container(border=True):
+        # ---- Step 1: physiological scale (top bar) -------------------------
+        step1_label = "**Step 1 · Choose a physiological scale**"
+        if seg_fn is not None:
+            chosen_sec = seg_fn(
+                step1_label,
+                options=section_names,
+                default=default_sec,
+                format_func=_section_label,
+                key="rbc_nav_section_ctrl",
+            )
+        else:
+            chosen_sec = st.radio(
+                step1_label,
+                options=section_names,
+                index=section_names.index(default_sec),
+                format_func=_section_label,
+                horizontal=True,
+                key="rbc_nav_section_ctrl",
+            )
+
+        section = default_sec if chosen_sec is None else str(chosen_sec)
+        st.session_state["rbc_nav_section"] = section
+        icon, description = SECTION_META[section]
+
+        views = EXPLORER_SECTIONS[section]
+        view_ids = [vid for vid, _ in views]
+        view_labels = dict(views)
+
+        # ---- Step 2: module within the chosen scale (indented sub-bar) -----
+        indent, sub = st.columns([0.04, 0.96], gap="small")
+        indent.markdown(
+            "<div style='font-size:1.6rem;line-height:2.6rem;"
+            "text-align:right;opacity:0.55;'>↳</div>",
+            unsafe_allow_html=True,
+        )
+        with sub:
+            step2_label = f"**Step 2 · Choose a module in {icon} {section}**"
+            if len(views) == 1:
+                active_view = view_ids[0]
+                st.markdown(step2_label)
+                st.caption(
+                    f"This scale has a single module: **{view_labels[active_view]}**."
+                )
+            else:
+                state_key = f"rbc_nav_view_{section}"
+                default_view = st.session_state.get(state_key, view_ids[0])
+                if default_view not in view_labels:
+                    default_view = view_ids[0]
+
+                if pills_fn is not None:
+                    chosen_view = pills_fn(
+                        step2_label,
+                        options=view_ids,
+                        default=default_view,
+                        format_func=lambda vid: view_labels[vid],
+                        key=f"rbc_nav_view_ctrl_{section}",
+                    )
+                else:
+                    chosen_view = st.radio(
+                        step2_label,
+                        options=view_ids,
+                        index=view_ids.index(default_view),
+                        format_func=lambda vid: view_labels[vid],
+                        horizontal=True,
+                        key=f"rbc_nav_view_ctrl_{section}",
+                    )
+                active_view = default_view if chosen_view is None else str(chosen_view)
+                st.session_state[state_key] = active_view
+            st.caption(description)
+
+    # ---- Breadcrumb ---------------------------------------------------------
+    st.markdown(f"#### {icon} {section} › {view_labels[active_view]}")
+    return active_view
+
+
 def main() -> None:
     """Launch the ``rbc-oxy`` Streamlit dashboard."""
     st.set_page_config(
@@ -871,25 +1109,9 @@ def main() -> None:
         f_hbf=f_hbf,
     )
 
-    (
-        tab_odc,
-        tab_transport,
-        tab_capillary,
-        tab_dyshb,
-        tab_coupled,
-        tab_wagner,
-    ) = st.tabs(
-        [
-            "1. Oxygen Dissociation Curve",
-            "2. Blood Oxygen Transport",
-            "3. Capillary Offloading",
-            "4. Dyshemoglobins & Classic Models",
-            "5. Coupled O2-CO2-pH Capillary",
-            "6. Wagner VO2max & Altitude",
-        ]
-    )
+    active_view = _render_cascade_nav()
 
-    with tab_odc:
+    if active_view == "odc":
         odc_res = compute_odc_tab(
             state,
             model_choice=model_choice,
@@ -901,7 +1123,7 @@ def main() -> None:
 
         col_chart, col_metrics = st.columns([2, 1], gap="large")
         with col_chart:
-            st.plotly_chart(odc_res["fig_plotly"], use_container_width=True)
+            st.plotly_chart(odc_res["fig_plotly"], width="stretch")
         with col_metrics:
             st.subheader("Key Metrics")
             st.metric(
@@ -918,10 +1140,10 @@ def main() -> None:
                 data=odc_res["svg_bytes"],
                 file_name="rbc_oxy_odc_shift.svg",
                 mime="image/svg+xml",
-                use_container_width=True,
+                width="stretch",
             )
 
-    with tab_transport:
+    elif active_view == "transport":
         col_a, col_v = st.columns(2)
         po2_art = col_a.slider("Arterial PO2 (mmHg)", 50.0, 120.0, 100.0, 1.0)
         po2_ven = col_v.slider("Mixed Venous PO2 (mmHg)", 15.0, 60.0, 40.0, 1.0)
@@ -967,7 +1189,7 @@ def main() -> None:
                 }
             )
 
-    with tab_capillary:
+    elif active_view == "capillary":
         k1, k2, k3 = st.columns(3)
         transit_s = k1.slider("Transit Time (s)", 0.20, 2.00, 0.75, 0.05)
         po2_tissue = k2.slider("Tissue PO2 (mmHg)", 5.0, 35.0, 20.0, 1.0)
@@ -994,20 +1216,20 @@ def main() -> None:
 
         col_cap_chart, col_cap_metrics = st.columns([2, 1], gap="large")
         with col_cap_chart:
-            st.plotly_chart(cap_res["fig_cap"], use_container_width=True)
+            st.plotly_chart(cap_res["fig_cap"], width="stretch")
         with col_cap_metrics:
             st.subheader("Offloading Summary")
             st.metric("End-Capillary PO2", f"{profile.po2_mmhg[-1]:.2f} mmHg")
             st.metric("O2 Unloaded", f"{profile.o2_unloaded_ml_dl:.2f} mL/dL")
             st.metric("Capillary Extraction", f"{profile.extraction_ratio * 100:.1f}%")
 
-    with tab_dyshb:
+    elif active_view == "dyshb":
         dyshb_res = compute_dyshemoglobin_tab(state)
         dyshb_res["fig_plotly"].update_layout(height=480)
 
         col_d_chart, col_d_metrics = st.columns([2, 1], gap="large")
         with col_d_chart:
-            st.plotly_chart(dyshb_res["fig_plotly"], use_container_width=True)
+            st.plotly_chart(dyshb_res["fig_plotly"], width="stretch")
         with col_d_metrics:
             st.subheader("Dyshemoglobin & Co-oximetry")
             p50_d = dyshb_res["p50_dyshemoglobin"]
@@ -1034,7 +1256,7 @@ def main() -> None:
                 data=dyshb_res["svg_bytes"],
                 file_name="rbc_oxy_dyshemoglobin_classic.svg",
                 mime="image/svg+xml",
-                use_container_width=True,
+                width="stretch",
             )
 
         st.subheader("Classic ODC Model Comparison at Current State")
@@ -1054,7 +1276,7 @@ def main() -> None:
             }
         )
 
-    with tab_coupled:
+    elif active_view == "coupled":
         c1, c2, c3, c4 = st.columns(4)
         coupled_po2_art = c1.slider(
             "Arterial PO2 (mmHg)", 50.0, 120.0, 95.0, 1.0, key="coupled_po2_art"
@@ -1097,7 +1319,7 @@ def main() -> None:
             coupled_res["fig_plotly"].update_layout(height=580)
             c_prof = coupled_res["profile"]
 
-            st.plotly_chart(coupled_res["fig_plotly"], use_container_width=True)
+            st.plotly_chart(coupled_res["fig_plotly"], width="stretch")
 
             cm1, cm2, cm3, cm4 = st.columns(4)
             cm1.metric("O2 Unloaded", f"{c_prof.o2_unloaded_ml_dl:.2f} mL/dL")
@@ -1139,10 +1361,10 @@ def main() -> None:
                 data=coupled_res["svg_bytes"],
                 file_name="rbc_oxy_coupled_capillary.svg",
                 mime="image/svg+xml",
-                use_container_width=True,
+                width="stretch",
             )
 
-    with tab_wagner:
+    elif active_view == "wagner":
         w1, w2, w3, w4 = st.columns(4)
         q_wagner = w1.slider(
             "Max Cardiac Output (L/min)", 5.0, 35.0, 20.0, 0.5, key="wagner_q"
@@ -1219,7 +1441,7 @@ def main() -> None:
 
             col_w_chart, col_w_metrics = st.columns([2, 1], gap="large")
             with col_w_chart:
-                st.plotly_chart(wag_res["fig_plotly"], use_container_width=True)
+                st.plotly_chart(wag_res["fig_plotly"], width="stretch")
             with col_w_metrics:
                 st.subheader("Wagner Equilibrium")
                 st.metric(
@@ -1241,8 +1463,147 @@ def main() -> None:
                     data=wag_res["svg_bytes"],
                     file_name="rbc_oxy_wagner_vo2max.svg",
                     mime="image/svg+xml",
-                    use_container_width=True,
+                    width="stretch",
                 )
+
+    elif active_view == "nirs":
+        n1, n2, n3, n4 = st.columns(4)
+        pm_o2 = n1.slider(
+            "Membrane PM,O2 (cm/s)",
+            0.02,
+            0.25,
+            float(rbc.STANDARD_MEMBRANE_PERMEABILITY_CM_S),
+            0.005,
+            key="nirs_pm_o2",
+        )
+        tau_off = n2.slider(
+            "tau_offload / FlowScore (s)",
+            0.70,
+            2.00,
+            float(rbc.STANDARD_TAU_OFFLOAD_S),
+            0.05,
+            key="nirs_tau_off",
+        )
+        f_rbc = n3.slider(
+            "RBC Resistance Share (f_RBC)",
+            0.0,
+            1.0,
+            float(rbc.STANDARD_RBC_RESISTANCE_FRACTION),
+            0.05,
+            key="nirs_f_rbc",
+        )
+        hct_mtc_on = n4.checkbox(
+            "Enable Stievano Hct-MTC Scaling",
+            value=False,
+            key="nirs_hct_mtc",
+        )
+
+        m1, m2, m3, m4 = st.columns(4)
+        mtt_s = m1.slider(
+            "Mean Transit Time (s)", 0.30, 2.00, 0.75, 0.05, key="nirs_mtt"
+        )
+        cth_s = m2.slider("CTH (SD, s)", 0.00, 1.00, 0.25, 0.05, key="nirs_cth")
+        po2_tis_nirs = m3.slider(
+            "Tissue Sink PO2 (mmHg)", 2.0, 35.0, 20.0, 1.0, key="nirs_ptis"
+        )
+        cth_mode: Literal["coupled", "kinetics"] = m4.radio(
+            "CTH Solver Mode",
+            options=["coupled", "kinetics"],
+            horizontal=True,
+            key="nirs_cth_mode",
+        )
+
+        o1, o2, o3, o4 = st.columns(4)
+        fiber_choice: rbc.FiberTypeName = o1.selectbox(
+            "Muscle Fiber Type",
+            options=list(rbc.FIBER_TYPE_PRESETS.keys()),
+            format_func=lambda k: rbc.FIBER_TYPE_PRESETS[k].label,
+            index=list(rbc.FIBER_TYPE_PRESETS.keys()).index("mixed_vl"),
+            filter_mode=None,
+            key="nirs_fiber",
+        )
+        f_blood = o2.slider(
+            "Muscle Blood Volume Fraction",
+            0.01,
+            0.08,
+            0.03,
+            0.005,
+            key="nirs_fblood",
+        )
+        t_occ_s = o3.slider(
+            "Arterial Occlusion Duration (s)",
+            60.0,
+            600.0,
+            300.0,
+            30.0,
+            key="nirs_tocc",
+        )
+        vo2_tis_e5 = o4.slider(
+            "Resting Tissue VO2 (×10⁻⁵ mL/mL/s)",
+            1.0,
+            15.0,
+            5.0,
+            0.5,
+            key="nirs_vo2tis",
+        )
+
+        nirs_res = compute_microvascular_nirs_tab(
+            state,
+            po2_arterial=95.0,
+            po2_tissue=po2_tis_nirs,
+            mtt_s=mtt_s,
+            cth_s=cth_s,
+            cth_mode=cth_mode,
+            membrane_permeability_cm_s=pm_o2,
+            tau_offload_s=tau_off,
+            rbc_resistance_fraction=f_rbc,
+            hct_mtc_scaling=hct_mtc_on,
+            fiber_type=fiber_choice,
+            blood_volume_fraction=f_blood,
+            t_occ_s=t_occ_s,
+            vo2_tissue_ml_o2_ml_s=vo2_tis_e5 * 1.0e-5,
+        )
+
+        cth_obj = nirs_res["cth_result"]
+        nf = nirs_res["nirs_flowing"]
+        occ_cur = nirs_res["occ_current"]
+
+        k1, k2, k3, k4, k5 = st.columns(5)
+        k1.metric("Effective D_eff", f"{nirs_res['effective_conductance']:.3f}")
+        k2.metric(
+            "Effective OER (CTH)",
+            f"{cth_obj.oer_effective * 100.0:.1f}%",
+            f"{-cth_obj.extraction_penalty * 100.0:+.2f}% vs. hom.",
+        )
+        k3.metric("Flowing NIRS TSI%", f"{nf.tsi_pct:.1f}%")
+        k4.metric(
+            "Hb / Mb Heme Share",
+            f"{nf.hb_signal_fraction * 100:.0f}% / {nf.mb_signal_fraction * 100:.0f}%",
+        )
+        k5.metric("End-Occlusion ΔHHb", f"{occ_cur.delta_hhb_um[-1]:+.1f} µM")
+
+        st.plotly_chart(nirs_res["fig_cth_plotly"], width="stretch")
+        col_occ, col_dec = st.columns([2, 1], gap="large")
+        with col_occ:
+            st.plotly_chart(nirs_res["fig_occ_plotly"], width="stretch")
+        with col_dec:
+            st.plotly_chart(nirs_res["fig_decomp_plotly"], width="stretch")
+
+        dl1, dl2 = st.columns(2)
+        dl1.download_button(
+            label="Download CTH Figure (SVG, 320 DPI)",
+            data=nirs_res["svg_cth_bytes"],
+            file_name="rbc_oxy_cth_extraction.svg",
+            mime="image/svg+xml",
+            width="stretch",
+        )
+        dl2.download_button(
+            label="Download NIRS Occlusion Figure (SVG, 320 DPI)",
+            data=nirs_res["svg_occ_bytes"],
+            file_name="rbc_oxy_nirs_occlusion.svg",
+            mime="image/svg+xml",
+            width="stretch",
+        )
 
 
 if __name__ == "__main__":

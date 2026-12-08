@@ -13,6 +13,7 @@ from typing import Any, Literal
 import numpy as np
 
 from rbc_oxy.capillary.coupled import CoupledCapillaryResult
+from rbc_oxy.capillary.cth import CTHResult
 from rbc_oxy.capillary.kinetics import CapillaryProfileResult
 from rbc_oxy.constants import (
     STANDARD_HILL_N,
@@ -20,6 +21,8 @@ from rbc_oxy.constants import (
     STANDARD_STATE,
     PhysiologicalState,
 )
+from rbc_oxy.nirs.forward import NIRSForwardResult
+from rbc_oxy.nirs.occlusion import ArterialOcclusionNIRSResult
 from rbc_oxy.saturation.classic import (
     p50_adair,
     p50_kelman,
@@ -587,4 +590,93 @@ def normalize_wagner_results(
     raise TypeError(
         "results must be a WagnerResult, sequence of WagnerResult, or mapping of "
         f"label -> WagnerResult, got {type(results).__name__}."
+    )
+
+
+def _normalize_labeled_results(
+    results: Any,
+    expected_cls: type[Any],
+    type_label: str,
+    single_label_fn: Any,
+    seq_label_fn: Any,
+) -> list[tuple[str, Any]]:
+    """Normalize a single result, sequence, or mapping into ``(label, item)`` pairs."""
+    if isinstance(results, expected_cls):
+        return [(single_label_fn(results), results)]
+
+    if isinstance(results, Mapping):
+        if len(results) == 0:
+            raise ValueError(
+                f"results mapping must contain at least one {type_label}."
+            )
+        out: list[tuple[str, Any]] = []
+        for k, v in results.items():
+            if not isinstance(v, expected_cls):
+                raise TypeError(
+                    f"All entries must be {type_label}, got {type(v).__name__}."
+                )
+            out.append((str(k), v))
+        return out
+
+    if isinstance(results, Sequence) and not isinstance(results, (str, bytes)):
+        res_list = list(results)
+        if len(res_list) == 0:
+            raise ValueError(
+                f"results sequence must contain at least one {type_label}."
+            )
+        out_seq: list[tuple[str, Any]] = []
+        for i, item in enumerate(res_list):
+            if not isinstance(item, expected_cls):
+                raise TypeError(
+                    f"All entries must be {type_label}, got {type(item).__name__}."
+                )
+            out_seq.append((seq_label_fn(i, item), item))
+        return out_seq
+
+    raise TypeError(
+        f"results must be a {type_label}, sequence of {type_label}, or mapping of "
+        f"label -> {type_label}, got {type(results).__name__}."
+    )
+
+
+def normalize_cth_results(
+    results: CTHResult | Sequence[CTHResult] | Mapping[str, CTHResult],
+) -> list[tuple[str, CTHResult]]:
+    """Normalize a CTHResult, sequence, or mapping into ``(label, CTHResult)`` pairs."""
+    return _normalize_labeled_results(
+        results,
+        CTHResult,
+        "CTHResult",
+        lambda r: f"CTH={r.cth_s:.2f} s (MTT={r.mtt_s:.2f} s)",
+        lambda i, r: f"Condition {i + 1} (CTH={r.cth_s:.2f} s)",
+    )
+
+
+def normalize_nirs_occlusion_results(
+    results: ArterialOcclusionNIRSResult
+    | Sequence[ArterialOcclusionNIRSResult]
+    | Mapping[str, ArterialOcclusionNIRSResult],
+) -> list[tuple[str, ArterialOcclusionNIRSResult]]:
+    """Normalize arterial occlusion NIRS result(s) into ``(label, result)`` pairs."""
+    return _normalize_labeled_results(
+        results,
+        ArterialOcclusionNIRSResult,
+        "ArterialOcclusionNIRSResult",
+        lambda r: f"Occlusion (D_eff={r.effective_conductance:.3f})",
+        lambda i, r: f"Condition {i + 1} (D_eff={r.effective_conductance:.3f})",
+    )
+
+
+def normalize_nirs_forward_results(
+    results: NIRSForwardResult
+    | Sequence[NIRSForwardResult]
+    | Mapping[str, NIRSForwardResult],
+) -> list[tuple[str, NIRSForwardResult]]:
+    """Normalize forward NIRS result(s) into ``(label, NIRSForwardResult)`` pairs."""
+    return _normalize_labeled_results(
+        results,
+        NIRSForwardResult,
+        "NIRSForwardResult",
+        lambda r: f"TSI={r.tsi_pct:.1f}%",
+        lambda i, r: f"Condition {i + 1} (TSI={r.tsi_pct:.1f}%)",
     )

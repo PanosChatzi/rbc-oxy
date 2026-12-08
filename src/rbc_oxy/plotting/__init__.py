@@ -14,8 +14,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from rbc_oxy.capillary.coupled import CoupledCapillaryResult
+from rbc_oxy.capillary.cth import CTHResult
 from rbc_oxy.capillary.kinetics import CapillaryProfileResult
 from rbc_oxy.constants import STANDARD_HILL_N, PhysiologicalState
+from rbc_oxy.nirs.forward import NIRSForwardResult
+from rbc_oxy.nirs.occlusion import ArterialOcclusionNIRSResult
 from rbc_oxy.plotting._common import (
     DEFAULT_PALETTE,
     DEFAULT_PO2_MAX,
@@ -31,6 +34,9 @@ from rbc_oxy.plotting._common import (
 from rbc_oxy.plotting.mpl import (
     plot_capillary_profile_mpl,
     plot_coupled_capillary_mpl,
+    plot_cth_extraction_mpl,
+    plot_nirs_decomposition_mpl,
+    plot_nirs_occlusion_mpl,
     plot_odc_mpl,
     plot_odc_panel_mpl,
     plot_odc_shift_mpl,
@@ -40,6 +46,9 @@ from rbc_oxy.plotting.mpl import (
 from rbc_oxy.plotting.plotly import (
     plot_capillary_profile_plotly,
     plot_coupled_capillary_plotly,
+    plot_cth_extraction_plotly,
+    plot_nirs_decomposition_plotly,
+    plot_nirs_occlusion_plotly,
     plot_odc_panel_plotly,
     plot_odc_plotly,
     plot_odc_shift_plotly,
@@ -523,6 +532,167 @@ def plot_coupled_capillary(
     )
 
 
+def plot_cth_extraction(
+    results: CTHResult | Sequence[CTHResult] | Mapping[str, CTHResult],
+    *,
+    backend: str = "matplotlib",
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool | None = None,
+    figsize: tuple[float, float] = (10.2, 4.4),
+) -> Any:
+    """Plot Gamma capillary transit-time heterogeneity (CTH) and extraction penalty.
+
+    Parameters
+    ----------
+    results : CTHResult, Sequence[CTHResult], or Mapping[str, CTHResult]
+        One or more results returned by :func:`rbc_oxy.simulate_cth`.
+    backend : {"matplotlib", "plotly"}, default "matplotlib"
+        Visualization backend.
+    show_legend : bool, default True
+        Display legend.
+    title : str, optional
+        Optional figure title.
+    grid : bool, optional
+        Show gridlines (default ``False`` for Matplotlib, ``True`` for Plotly).
+    figsize : tuple[float, float], default (10.2, 4.4)
+        Figure size in inches for Matplotlib.
+
+    Returns
+    -------
+    tuple[Figure, ndarray[Axes]] or plotly.graph_objects.Figure
+        ``(fig, axes)`` when ``backend="matplotlib"``; ``go.Figure`` when
+        ``backend="plotly"``.
+    """
+    backend_norm = validate_backend(backend)
+    if backend_norm == "matplotlib":
+        return plot_cth_extraction_mpl(
+            results,
+            show_legend=show_legend,
+            title=title,
+            grid=False if grid is None else grid,
+            figsize=figsize,
+        )
+
+    return plot_cth_extraction_plotly(
+        results,
+        show_legend=show_legend,
+        title=title,
+        grid=True if grid is None else grid,
+    )
+
+
+def plot_nirs_occlusion(
+    results: ArterialOcclusionNIRSResult
+    | Sequence[ArterialOcclusionNIRSResult]
+    | Mapping[str, ArterialOcclusionNIRSResult],
+    *,
+    backend: str = "matplotlib",
+    show_components: bool = True,
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool | None = None,
+    figsize: tuple[float, float] = (10.2, 4.4),
+) -> Any:
+    """Plot zero-flow arterial occlusion CW-NIRS Hb + Mb kinetics.
+
+    Parameters
+    ----------
+    results : ArterialOcclusionNIRSResult, Sequence, or Mapping
+        One or more results returned by
+        :func:`rbc_oxy.simulate_arterial_occlusion_nirs`.
+    backend : {"matplotlib", "plotly"}, default "matplotlib"
+        Visualization backend.
+    show_components : bool, default True
+        Overlay individual ``ΔHHb`` (and ``ΔHMb`` for a single trajectory).
+    show_legend : bool, default True
+        Display legend.
+    title : str, optional
+        Optional figure title.
+    grid : bool, optional
+        Show gridlines (default ``False`` for Matplotlib, ``True`` for Plotly).
+    figsize : tuple[float, float], default (10.2, 4.4)
+        Figure size in inches for Matplotlib.
+
+    Returns
+    -------
+    tuple[Figure, ndarray[Axes]] or plotly.graph_objects.Figure
+        ``(fig, axes)`` when ``backend="matplotlib"``; ``go.Figure`` when
+        ``backend="plotly"``.
+    """
+    backend_norm = validate_backend(backend)
+    if backend_norm == "matplotlib":
+        return plot_nirs_occlusion_mpl(
+            results,
+            show_components=show_components,
+            show_legend=show_legend,
+            title=title,
+            grid=False if grid is None else grid,
+            figsize=figsize,
+        )
+
+    return plot_nirs_occlusion_plotly(
+        results,
+        show_components=show_components,
+        show_legend=show_legend,
+        title=title,
+        grid=True if grid is None else grid,
+    )
+
+
+def plot_nirs_decomposition(
+    results: NIRSForwardResult
+    | Sequence[NIRSForwardResult]
+    | Mapping[str, NIRSForwardResult],
+    *,
+    backend: str = "matplotlib",
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool | None = None,
+    figsize: tuple[float, float] = (7.6, 4.6),
+) -> Any:
+    """Plot stacked CW-NIRS Hb + Mb chromophore decomposition (in uM heme).
+
+    Parameters
+    ----------
+    results : NIRSForwardResult, Sequence, or Mapping
+        One or more results returned by :func:`rbc_oxy.predict_nirs_from_capillary`
+        or :func:`rbc_oxy.predict_nirs_from_saturations`.
+    backend : {"matplotlib", "plotly"}, default "matplotlib"
+        Visualization backend.
+    show_legend : bool, default True
+        Display legend.
+    title : str, optional
+        Optional figure title.
+    grid : bool, optional
+        Show gridlines (default ``False`` for Matplotlib, ``True`` for Plotly).
+    figsize : tuple[float, float], default (7.6, 4.6)
+        Figure size in inches for Matplotlib.
+
+    Returns
+    -------
+    tuple[Figure, Axes] or plotly.graph_objects.Figure
+        ``(fig, ax)`` when ``backend="matplotlib"``; ``go.Figure`` when
+        ``backend="plotly"``.
+    """
+    backend_norm = validate_backend(backend)
+    if backend_norm == "matplotlib":
+        return plot_nirs_decomposition_mpl(
+            results,
+            show_legend=show_legend,
+            title=title,
+            grid=False if grid is None else grid,
+            figsize=figsize,
+        )
+
+    return plot_nirs_decomposition_plotly(
+        results,
+        show_legend=show_legend,
+        title=title,
+        grid=True if grid is None else grid,
+    )
+
+
 __all__ = [
     "DEFAULT_PALETTE",
     "ODCCurveData",
@@ -537,5 +707,8 @@ __all__ = [
     "plot_capillary_profile",
     "plot_coupled_capillary",
     "plot_wagner_diagram",
+    "plot_cth_extraction",
+    "plot_nirs_occlusion",
+    "plot_nirs_decomposition",
     "save_publication_figure",
 ]

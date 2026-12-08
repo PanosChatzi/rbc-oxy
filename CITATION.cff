@@ -12,10 +12,10 @@ doi: "10.5281/zenodo.24942458"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.24942458"
-    description: "Zenodo software archive for rbc-oxy v0.2.1"
+    description: "Zenodo software archive for rbc-oxy v0.3.0"
 license: MIT
-version: "0.2.1"
-date-released: "2026-12-07"
+version: "0.3.0"
+date-released: "2026-12-08"
 keywords:
   - erythrocyte
   - red-blood-cell
@@ -30,6 +30,10 @@ keywords:
   - dyshemoglobin
   - vo2max
   - wagner-diagram
+  - capillary-transit-time-heterogeneity
+  - nirs
+  - myoglobin
+  - oxygen-offloading
 preferred-citation:
   type: article
   title: "Erythrocyte metabolism"

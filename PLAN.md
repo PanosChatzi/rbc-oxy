@@ -29,6 +29,7 @@ Companion Python package to the R package [`erythrocyte-oxygen-metabolism`](http
 | **Phase 10** | Dual-Backend `v0.2` Plotting (2×2 Panel, Wagner Diagram, Coupled Capillary) & Streamlit Upgrade (`v0.2`) | Completed |
 | **Phase 11** | Documentation, Verification, `v0.2.0` Release & PyPI Trusted Publishing (`v0.2`) | Completed |
 | **Phase 12** | Literature Presets, Validation Tests, MkDocs Material & JOSS Draft (`v0.2.1`) | Completed |
+| **Phase 13** | Microvascular Resistance, Gamma CTH & Coupled $\text{Hb}+\text{Mb}$ NIRS (`v0.3.0`) | Completed |
 
 ---
 
@@ -149,6 +150,15 @@ Full mechanistic expansion from alveolar gas ($P_A\text{O}_2$) → erythrocyte h
 - [x] **12.3** Upgrade Streamlit explorer (`src/rbc_oxy/app/streamlit_app.py`) with Literature Presets selector, defaulted-field/stored-RBC caveats, and "How to Cite" box.
 - [x] **12.4** Set up MkDocs Material documentation (`mkdocs.yml`, `docs/`, `.github/workflows/docs.yml`) and verify `mkdocs build --strict`.
 - [x] **12.5** Draft JOSS manuscript (`paper/paper.md`, `paper/paper.bib`) and bump metadata to `v0.2.1` (`pyproject.toml`, `__init__.py`, `CITATION.cff`), ready for user-approved commit, Zenodo DOI minting, and PyPI release.
+
+---
+
+### Phase 13: Microvascular Offloading Resistance, Gamma CTH & Coupled $\text{Hb}+\text{Mb}$ NIRS (`v0.3.0`)
+- [x] **13.1** Implement series-partitioned RBC membrane $\text{O}_2$ permeability / `FlowScore` resistance and Stievano (2026) Hct-MTC scaling (`src/rbc_oxy/capillary/resistance.py`), and integrate cleanly into `simulate_capillary_offloading()` and `simulate_coupled_capillary()`.
+- [x] **13.2** Implement Jespersen & Østergaard (2012) Gamma capillary transit-time heterogeneity (`src/rbc_oxy/capillary/cth.py`, `CTHResult`, `simulate_cth`) with single-trajectory dense ODE integration + Gauss–Legendre quantile quadrature.
+- [x] **13.3** Implement coupled $\text{Hb}+\text{Mb}$ CW-NIRS forward model (`src/rbc_oxy/nirs/{myoglobin,forward,occlusion}.py`) covering flowing capillary/CTH mapping and zero-flow arterial occlusion (`occ5`).
+- [x] **13.4** Add dual-backend (`matplotlib` + `plotly`) plotting helpers (`plot_cth_extraction`, `plot_nirs_occlusion`, `plot_nirs_decomposition`), 7th Streamlit Explorer tab, updated docs (`equations.md`, `api.md`, `README.md`), and `v0.3.0` metadata.
+- [x] **13.5** Add comprehensive unit & benchmark test suites (`tests/test_resistance.py`, `tests/test_cth.py`, `tests/test_nirs.py`, plus plotting/Streamlit coverage) and verify `ruff`, `pytest`, `mkdocs build --strict`, and clean package build.
 
 ---
 

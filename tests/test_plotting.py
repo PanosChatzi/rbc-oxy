@@ -24,6 +24,9 @@ from rbc_oxy.plotting import (
     ODCShiftData,
     plot_capillary_profile,
     plot_coupled_capillary,
+    plot_cth_extraction,
+    plot_nirs_decomposition,
+    plot_nirs_occlusion,
     plot_odc,
     plot_odc_panel,
     plot_odc_shift,
@@ -386,6 +389,70 @@ class TestPhase10PlottingExtensions:
             "plot_odc_panel",
             "plot_wagner_diagram",
             "plot_coupled_capillary",
+            "plot_cth_extraction",
+            "plot_nirs_occlusion",
+            "plot_nirs_decomposition",
         ):
             assert hasattr(rbc_oxy, sym)
             assert hasattr(rbc_oxy.plotting, sym)
+
+    def test_v03_cth_and_nirs_plots_dual_backend(self) -> None:
+        cth_1 = rbc_oxy.simulate_cth(mtt_s=0.75, cth_s=0.25, mode="kinetics", n_quad=16)
+        cth_2 = rbc_oxy.simulate_cth(mtt_s=0.75, cth_s=0.55, mode="kinetics", n_quad=16)
+
+        # Single CTHResult
+        fig_c1, axes_c1 = plot_cth_extraction(cth_1, backend="matplotlib")
+        assert len(axes_c1) == 2
+        plt.close(fig_c1)
+        fig_c1p = plot_cth_extraction(cth_1, backend="plotly")
+        assert isinstance(fig_c1p, go.Figure)
+
+        # CTH sweep Mapping
+        cth_map = {"Low CTH": cth_1, "High CTH": cth_2}
+        fig_cm, _ = plot_cth_extraction(cth_map, backend="matplotlib")
+        plt.close(fig_cm)
+        fig_cp = plot_cth_extraction(cth_map, backend="plotly")
+        assert isinstance(fig_cp, go.Figure)
+
+        # Occlusion NIRS single + Mapping
+        occ_base = rbc_oxy.simulate_arterial_occlusion_nirs(t_occ_s=120.0, n_points=51)
+        occ_blk = rbc_oxy.simulate_arterial_occlusion_nirs(
+            t_occ_s=120.0,
+            resistance=rbc_oxy.OffloadingResistanceParams(membrane_permeability_cm_s=0.05),
+            n_points=51,
+        )
+        fig_o1, _ = plot_nirs_occlusion(occ_base, backend="matplotlib")
+        plt.close(fig_o1)
+        fig_o1p = plot_nirs_occlusion(occ_base, backend="plotly")
+        assert isinstance(fig_o1p, go.Figure)
+
+        occ_map = {"Control": occ_base, "Blocked": occ_blk}
+        fig_om, _ = plot_nirs_occlusion(occ_map, backend="matplotlib")
+        plt.close(fig_om)
+        fig_op = plot_nirs_occlusion(occ_map, backend="plotly")
+        assert isinstance(fig_op, go.Figure)
+
+        # NIRS decomposition single + Mapping
+        nirs_1 = rbc_oxy.predict_nirs_from_capillary(cth_1, po2_tissue=15.0)
+        nirs_2 = rbc_oxy.predict_nirs_from_capillary(
+            cth_2,
+            po2_tissue=10.0,
+            config=rbc_oxy.NIRSOpticalConfig(fiber_type="type_i"),
+        )
+        fig_d1, _ = plot_nirs_decomposition(nirs_1, backend="matplotlib")
+        plt.close(fig_d1)
+        fig_dm, _ = plot_nirs_decomposition(
+            {"VL": nirs_1, "Type I": nirs_2}, backend="matplotlib"
+        )
+        plt.close(fig_dm)
+        fig_dp = plot_nirs_decomposition(
+            {"VL": nirs_1, "Type I": nirs_2}, backend="plotly"
+        )
+        assert isinstance(fig_dp, go.Figure)
+
+        with pytest.raises(TypeError, match="CTHResult"):
+            plot_cth_extraction("bad")  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="ArterialOcclusionNIRSResult"):
+            plot_nirs_occlusion("bad")  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="NIRSForwardResult"):
+            plot_nirs_decomposition("bad")  # type: ignore[arg-type]

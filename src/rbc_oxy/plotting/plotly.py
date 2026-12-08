@@ -13,12 +13,18 @@ from typing import Any
 import numpy as np
 
 from rbc_oxy.capillary.coupled import CoupledCapillaryResult
+from rbc_oxy.capillary.cth import CTHResult, gamma_transit_time_pdf
 from rbc_oxy.capillary.kinetics import CapillaryProfileResult
+from rbc_oxy.nirs.forward import NIRSForwardResult
+from rbc_oxy.nirs.occlusion import ArterialOcclusionNIRSResult
 from rbc_oxy.plotting._common import (
     DEFAULT_PALETTE,
     ODCCurveData,
     ODCPanelSpec,
     ODCShiftData,
+    normalize_cth_results,
+    normalize_nirs_forward_results,
+    normalize_nirs_occlusion_results,
     normalize_odc_panels,
     normalize_wagner_results,
     require_plotly,
@@ -842,5 +848,413 @@ def plot_coupled_capillary_plotly(
         width=980,
         margin={"l": 65, "r": 70, "t": 70 if title else 45, "b": 60},
         font={"family": "Segoe UI, Arial, sans-serif", "size": 12, "color": "black"},
+    )
+    return fig
+
+
+def plot_cth_extraction_plotly(
+    results: CTHResult | Sequence[CTHResult] | Mapping[str, CTHResult],
+    *,
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool = True,
+) -> Any:
+    """Render Gamma CTH distribution and extraction penalty with Plotly."""
+    items = normalize_cth_results(results)
+    go = require_plotly()
+    from plotly.subplots import make_subplots
+
+    is_single = len(items) == 1
+    fig = make_subplots(
+        rows=1,
+        cols=2,
+        specs=[[{"secondary_y": is_single}, {"secondary_y": False}]],
+        subplot_titles=(
+            "Gamma Transit-Time Distribution",
+            "CTH Functional Shunting Penalty"
+            if is_single
+            else "OER vs. Transit-Time Heterogeneity",
+        ),
+        horizontal_spacing=0.14,
+    )
+    c0, c1 = DEFAULT_PALETTE[0], DEFAULT_PALETTE[1]
+    palette = DEFAULT_PALETTE
+
+    if is_single:
+        _, res = items[0]
+        if res.cth_s > 0.0 and np.all(np.isfinite(res.pdf_values)):
+            tau_max = max(float(res.tau_nodes_s[-1]), res.mtt_s + 3.0 * res.cth_s)
+            tau_grid = np.linspace(1e-4, tau_max, 300, dtype=np.float64)
+            pdf_grid = np.asarray(
+                gamma_transit_time_pdf(tau_grid, mtt_s=res.mtt_s, cth_s=res.cth_s),
+                dtype=np.float64,
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=tau_grid,
+                    y=pdf_grid,
+                    mode="lines",
+                    fill="tozeroy",
+                    name="Transit-time PDF h(τ)",
+                    line={"color": c0, "width": 2.2},
+                ),
+                row=1,
+                col=1,
+                secondary_y=False,
+            )
+        fig.add_vline(
+            x=res.mtt_s,
+            line_dash="dot",
+            line_color="black",
+            annotation_text=f"MTT={res.mtt_s:.2f} s",
+            row=1,
+            col=1,
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=res.tau_nodes_s,
+                y=res.exit_so2 * 100.0,
+                mode="lines+markers",
+                name="Exit SO2 (%)",
+                line={"color": c1, "width": 2.0, "dash": "dash"},
+            ),
+            row=1,
+            col=1,
+            secondary_y=True,
+        )
+        fig.add_trace(
+            go.Bar(
+                x=["Homogeneous (CTH=0)", f"CTH={res.cth_s:.2f} s (CV={res.cv:.2f})"],
+                y=[res.oer_homogeneous * 100.0, res.oer_effective * 100.0],
+                marker_color=[c0, c1],
+                name="OER (%)",
+                showlegend=False,
+            ),
+            row=1,
+            col=2,
+        )
+        fig.update_yaxes(
+            title_text="Probability density h(τ) (s⁻¹)",
+            showgrid=grid,
+            row=1,
+            col=1,
+            secondary_y=False,
+        )
+        fig.update_yaxes(
+            title_text="Exit SO2 (%)",
+            range=[0.0, 100.0],
+            showgrid=False,
+            row=1,
+            col=1,
+            secondary_y=True,
+        )
+    else:
+        cth_vals: list[float] = []
+        oer_vals: list[float] = []
+        oer_hom_ref = items[0][1].oer_homogeneous * 100.0
+        for idx, (lbl, res) in enumerate(items):
+            col = palette[idx % len(palette)]
+            if res.cth_s > 0.0 and np.all(np.isfinite(res.pdf_values)):
+                tau_max = max(float(res.tau_nodes_s[-1]), res.mtt_s + 3.0 * res.cth_s)
+                tau_grid = np.linspace(1e-4, tau_max, 300, dtype=np.float64)
+                pdf_grid = np.asarray(
+                    gamma_transit_time_pdf(tau_grid, mtt_s=res.mtt_s, cth_s=res.cth_s),
+                    dtype=np.float64,
+                )
+                fig.add_trace(
+                    go.Scatter(
+                        x=tau_grid,
+                        y=pdf_grid,
+                        mode="lines",
+                        name=lbl,
+                        line={"color": col, "width": 2.1},
+                    ),
+                    row=1,
+                    col=1,
+                )
+            cth_vals.append(res.cth_s)
+            oer_vals.append(res.oer_effective * 100.0)
+
+        order = np.argsort(cth_vals)
+        fig.add_trace(
+            go.Scatter(
+                x=np.asarray(cth_vals, dtype=np.float64)[order],
+                y=np.asarray(oer_vals, dtype=np.float64)[order],
+                mode="lines+markers",
+                name="Effective OER (%)",
+                line={"color": c1, "width": 2.3},
+            ),
+            row=1,
+            col=2,
+        )
+        fig.add_hline(
+            y=oer_hom_ref,
+            line_dash="dash",
+            line_color=c0,
+            annotation_text=f"Homogeneous {oer_hom_ref:.1f}%",
+            row=1,
+            col=2,
+        )
+        fig.update_yaxes(
+            title_text="Probability density h(τ) (s⁻¹)",
+            showgrid=grid,
+            row=1,
+            col=1,
+        )
+
+    fig.update_xaxes(
+        title_text="Capillary transit time τ (s)",
+        showline=True,
+        linecolor="black",
+        showgrid=grid,
+        row=1,
+        col=1,
+    )
+    fig.update_xaxes(
+        title_text="Microvascular regime" if is_single else "CTH (s)",
+        showline=True,
+        linecolor="black",
+        showgrid=grid,
+        row=1,
+        col=2,
+    )
+    fig.update_yaxes(
+        title_text="Oxygen extraction ratio (%)",
+        showline=True,
+        linecolor="black",
+        showgrid=grid,
+        row=1,
+        col=2,
+    )
+    fig.update_layout(
+        template="plotly_white",
+        title={"text": title, "x": 0.5} if title else None,
+        showlegend=show_legend,
+        height=440,
+        margin={"l": 65, "r": 55, "t": 70 if title else 45, "b": 60},
+        font={"family": "Segoe UI, Arial, sans-serif", "size": 12, "color": "black"},
+    )
+    return fig
+
+
+def plot_nirs_occlusion_plotly(
+    results: ArterialOcclusionNIRSResult
+    | Sequence[ArterialOcclusionNIRSResult]
+    | Mapping[str, ArterialOcclusionNIRSResult],
+    *,
+    show_components: bool = True,
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool = True,
+) -> Any:
+    """Render zero-flow arterial occlusion CW-NIRS trajectories with Plotly."""
+    items = normalize_nirs_occlusion_results(results)
+    go = require_plotly()
+    from plotly.subplots import make_subplots
+
+    fig = make_subplots(
+        rows=1,
+        cols=2,
+        subplot_titles=(
+            "Arterial Occlusion Deoxy-Heme Kinetics",
+            "Muscle TSI% Desaturation Trajectory",
+        ),
+        horizontal_spacing=0.12,
+    )
+    palette = DEFAULT_PALETTE
+
+    if len(items) == 1:
+        _, res = items[0]
+        t = res.time_s
+        fig.add_trace(
+            go.Scatter(
+                x=t,
+                y=res.delta_deoxy_heme_um,
+                mode="lines",
+                name="ΔDeoxy-Heme (Hb+Mb)",
+                line={"color": palette[0], "width": 2.4},
+            ),
+            row=1,
+            col=1,
+        )
+        if show_components:
+            fig.add_trace(
+                go.Scatter(
+                    x=t,
+                    y=res.delta_hhb_um,
+                    mode="lines",
+                    name="ΔHHb (capillary Hb)",
+                    line={"color": palette[1], "width": 2.0, "dash": "dash"},
+                ),
+                row=1,
+                col=1,
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=t,
+                    y=res.hmb_um - res.hmb_um[0],
+                    mode="lines",
+                    name="ΔHMb (tissue Mb)",
+                    line={"color": palette[2], "width": 2.0, "dash": "dot"},
+                ),
+                row=1,
+                col=1,
+            )
+        fig.add_trace(
+            go.Scatter(
+                x=t,
+                y=res.tsi_pct,
+                mode="lines",
+                name="TSI (%)",
+                line={"color": palette[1], "width": 2.4},
+            ),
+            row=1,
+            col=2,
+        )
+    else:
+        for idx, (lbl, res) in enumerate(items):
+            col = palette[idx % len(palette)]
+            t = res.time_s
+            fig.add_trace(
+                go.Scatter(
+                    x=t,
+                    y=res.delta_deoxy_heme_um,
+                    mode="lines",
+                    name=f"{lbl} (Hb+Mb)",
+                    line={"color": col, "width": 2.2},
+                ),
+                row=1,
+                col=1,
+            )
+            if show_components:
+                fig.add_trace(
+                    go.Scatter(
+                        x=t,
+                        y=res.delta_hhb_um,
+                        mode="lines",
+                        name=f"{lbl} (ΔHHb)",
+                        line={"color": col, "width": 1.6, "dash": "dash"},
+                    ),
+                    row=1,
+                    col=1,
+                )
+            fig.add_trace(
+                go.Scatter(
+                    x=t,
+                    y=res.tsi_pct,
+                    mode="lines",
+                    name=f"{lbl} TSI%",
+                    line={"color": col, "width": 2.2},
+                    showlegend=False,
+                ),
+                row=1,
+                col=2,
+            )
+
+    fig.update_xaxes(
+        title_text="Occlusion time (s)",
+        rangemode="tozero",
+        showline=True,
+        linecolor="black",
+        showgrid=grid,
+        row=1,
+        col=1,
+    )
+    fig.update_xaxes(
+        title_text="Occlusion time (s)",
+        rangemode="tozero",
+        showline=True,
+        linecolor="black",
+        showgrid=grid,
+        row=1,
+        col=2,
+    )
+    fig.update_yaxes(
+        title_text="ΔDeoxy-heme concentration (µM)",
+        showline=True,
+        linecolor="black",
+        showgrid=grid,
+        row=1,
+        col=1,
+    )
+    fig.update_yaxes(
+        title_text="Tissue Saturation Index (%)",
+        range=[0.0, 100.0],
+        showline=True,
+        linecolor="black",
+        showgrid=grid,
+        row=1,
+        col=2,
+    )
+    fig.update_layout(
+        template="plotly_white",
+        title={"text": title, "x": 0.5} if title else None,
+        showlegend=show_legend,
+        height=440,
+        margin={"l": 65, "r": 35, "t": 70 if title else 45, "b": 60},
+        font={"family": "Segoe UI, Arial, sans-serif", "size": 12, "color": "black"},
+    )
+    return fig
+
+
+def plot_nirs_decomposition_plotly(
+    results: NIRSForwardResult
+    | Sequence[NIRSForwardResult]
+    | Mapping[str, NIRSForwardResult],
+    *,
+    show_legend: bool = True,
+    title: str | None = None,
+    grid: bool = True,
+) -> Any:
+    """Render stacked CW-NIRS Hb + Mb heme decomposition chart with Plotly."""
+    items = normalize_nirs_forward_results(results)
+    go = require_plotly()
+
+    labels = [lbl for lbl, _ in items]
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                name="O2Hb (Hb)",
+                x=labels,
+                y=[r.o2hb_um for _, r in items],
+                marker_color="#D55E00",
+            ),
+            go.Bar(
+                name="HHb (Hb)",
+                x=labels,
+                y=[r.hhb_um for _, r in items],
+                marker_color="#5E3C99",
+            ),
+            go.Bar(
+                name="O2Mb (Mb)",
+                x=labels,
+                y=[r.o2mb_um for _, r in items],
+                marker_color="#E66101",
+            ),
+            go.Bar(
+                name="HMb (Mb)",
+                x=labels,
+                y=[r.hmb_um for _, r in items],
+                marker_color="#0072B2",
+            ),
+        ]
+    )
+    fig.update_layout(
+        barmode="stack",
+        template="plotly_white",
+        title={"text": title or "CW-NIRS Hb + Mb Chromophore Decomposition", "x": 0.02},
+        showlegend=show_legend,
+        xaxis_title="Condition",
+        yaxis_title="Heme-equivalent concentration (µM)",
+        margin={"l": 65, "r": 30, "t": 55, "b": 60},
+        font={"family": "Segoe UI, Arial, sans-serif", "size": 12, "color": "black"},
+    )
+    fig.update_xaxes(showline=True, linecolor="black", showgrid=False)
+    fig.update_yaxes(
+        title_text="Heme-equivalent concentration (µM)",
+        showline=True,
+        linecolor="black",
+        showgrid=grid,
+        rangemode="tozero",
     )
     return fig

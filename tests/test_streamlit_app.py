@@ -197,3 +197,54 @@ def test_literature_presets_and_citation_helpers() -> None:
         if info.is_stored_rbc:
             assert notices["caveat_warning"] is not None
             assert "2,3-BPG" in notices["caveat_warning"]
+
+
+def test_microvascular_nirs_tab() -> None:
+    from rbc_oxy.app import streamlit_app
+
+    state = streamlit_app.PRESETS["Heavy Exercise"]
+    res = streamlit_app.compute_microvascular_nirs_tab(
+        state,
+        membrane_permeability_cm_s=0.0693,
+        tau_offload_s=1.35,
+        mtt_s=0.75,
+        cth_s=0.30,
+        cth_mode="kinetics",
+        fiber_type="type_i",
+        t_occ_s=180.0,
+    )
+
+    assert res["effective_conductance"] < 0.25
+    assert res["cth_result"].extraction_penalty > 0.0
+    assert 0.0 < res["nirs_flowing"].tsi_pct < 100.0
+    assert (
+        res["occ_current"].effective_conductance
+        < res["occ_baseline"].effective_conductance
+    )
+    assert res["occ_current"].delta_deoxy_heme_um[-1] > 0.0
+    assert len(res["fig_cth_plotly"].data) >= 2
+    assert len(res["fig_occ_plotly"].data) >= 4
+    assert len(res["fig_decomp_plotly"].data) == 4
+    assert res["svg_cth_bytes"].startswith(b"<?xml") or b"<svg" in res["svg_cth_bytes"]
+    assert res["svg_occ_bytes"].startswith(b"<?xml") or b"<svg" in res["svg_occ_bytes"]
+
+
+def test_explorer_cascade_navigation_structure() -> None:
+    from rbc_oxy.app import streamlit_app
+
+    sections = streamlit_app.EXPLORER_SECTIONS
+    assert len(sections) == 3
+    all_view_ids = [vid for views in sections.values() for vid, _ in views]
+    assert set(all_view_ids) == {
+        "odc",
+        "dyshb",
+        "transport",
+        "capillary",
+        "coupled",
+        "nirs",
+        "wagner",
+    }
+    assert len(all_view_ids) == 7
+    assert set(streamlit_app.SECTION_META) == set(sections)
+    for name in sections:
+        assert streamlit_app._section_label(name).endswith(name)
