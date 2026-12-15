@@ -32,6 +32,9 @@ site/
 sources/
 .licenses/
 
+# Local social-media launch assets (PDFs, PNGs, SVGs, post copy)
+launch/
+
 # IDE / OS
 .vscode/
 .idea/

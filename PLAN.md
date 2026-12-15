@@ -159,6 +159,7 @@ Full mechanistic expansion from alveolar gas ($P_A\text{O}_2$) → erythrocyte h
 - [x] **13.3** Implement coupled $\text{Hb}+\text{Mb}$ CW-NIRS forward model (`src/rbc_oxy/nirs/{myoglobin,forward,occlusion}.py`) covering flowing capillary/CTH mapping and zero-flow arterial occlusion (`occ5`).
 - [x] **13.4** Add dual-backend (`matplotlib` + `plotly`) plotting helpers (`plot_cth_extraction`, `plot_nirs_occlusion`, `plot_nirs_decomposition`), 7th Streamlit Explorer tab, updated docs (`equations.md`, `api.md`, `README.md`), and `v0.3.0` metadata.
 - [x] **13.5** Add comprehensive unit & benchmark test suites (`tests/test_resistance.py`, `tests/test_cth.py`, `tests/test_nirs.py`, plus plotting/Streamlit coverage) and verify `ruff`, `pytest`, `mkdocs build --strict`, and clean package build.
+- [x] **13.6** Update JOSS manuscript (`paper/paper.md`, `paper/paper.bib`) for `v0.3.0`, generate reproducible 2x2 summary figure (`paper/make_figure.py` -> `paper/figure1.png`), add automated JOSS PDF workflow (`.github/workflows/joss-paper.yml`), add `notebooks/v03_resistance_cth_nirs.ipynb`, and exclude local `launch/` assets in `.gitignore`.
 
 ---
 

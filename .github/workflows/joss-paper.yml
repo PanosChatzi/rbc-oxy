@@ -1,0 +1,31 @@
+name: JOSS Paper Draft PDF
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "paper/**"
+      - ".github/workflows/joss-paper.yml"
+  pull_request:
+    paths:
+      - "paper/**"
+  workflow_dispatch:
+
+jobs:
+  build_joss_pdf:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile JOSS PDF with Inara
+        uses: openjournals/openjournals-draft-action@master
+        with:
+          paper-path: paper/paper.md
+          journal: joss
+
+      - name: Upload compiled JOSS paper PDF
+        uses: actions/upload-artifact@v4
+        with:
+          name: joss-paper-pdf
+          path: paper/paper.pdf
