@@ -162,7 +162,7 @@ S_{\text{O}_2,\text{Mb}}(P_{\text{O}_2,\text{tis}}) = \frac{P_{\text{O}_2,\text{
 \text{TSI\%} = 100 \cdot \frac{[\text{O}_2\text{Hb}] + [\text{O}_2\text{Mb}]}{[\text{tHb}] + [\text{tMb}]}
 $$
 
-where all chromophore concentrations are reported as **heme-equivalent** $\mu\text{M}$ in interrogated muscle (4 hemes/tetramer for $\text{Hb}$, 1 heme/monomer for $\text{Mb}$).
+where all chromophore concentrations are reported as **heme-equivalent** $\mu\text{M}$ in interrogated muscle (4 hemes/tetramer for $\text{Hb}$, 1 heme/monomer for $\text{Mb}$). When `PhysiologicalState` carries non-zero dyshemoglobins (`f_methb`, `f_cohb`), optically active hemoglobin heme scaling uses `state.functional_hb_g_dl` ($\text{Hb}_{\text{total}} \cdot (1 - f_{\text{COHb}} - f_{\text{MetHb}})$), matching total `state.hb_g_dl` identically when $f_{\text{MetHb}} = f_{\text{COHb}} = 0$.
 
 ### Zero-Flow Arterial Occlusion ODE (`rbc_oxy.nirs.occlusion`)
 

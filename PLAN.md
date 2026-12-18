@@ -29,7 +29,7 @@ Companion Python package to the R package [`erythrocyte-oxygen-metabolism`](http
 | **Phase 10** | Dual-Backend `v0.2` Plotting (2×2 Panel, Wagner Diagram, Coupled Capillary) & Streamlit Upgrade (`v0.2`) | Completed |
 | **Phase 11** | Documentation, Verification, `v0.2.0` Release & PyPI Trusted Publishing (`v0.2`) | Completed |
 | **Phase 12** | Literature Presets, Validation Tests, MkDocs Material & JOSS Draft (`v0.2.1`) | Completed |
-| **Phase 13** | Microvascular Resistance, Gamma CTH & Coupled $\text{Hb}+\text{Mb}$ NIRS (`v0.3.0`) | Completed |
+| **Phase 13** | Microvascular Resistance, Gamma CTH & Coupled $\text{Hb}+\text{Mb}$ NIRS (`v0.3.0`–`v0.3.1`) | Completed |
 
 ---
 
@@ -160,6 +160,7 @@ Full mechanistic expansion from alveolar gas ($P_A\text{O}_2$) → erythrocyte h
 - [x] **13.4** Add dual-backend (`matplotlib` + `plotly`) plotting helpers (`plot_cth_extraction`, `plot_nirs_occlusion`, `plot_nirs_decomposition`), 7th Streamlit Explorer tab, updated docs (`equations.md`, `api.md`, `README.md`), and `v0.3.0` metadata.
 - [x] **13.5** Add comprehensive unit & benchmark test suites (`tests/test_resistance.py`, `tests/test_cth.py`, `tests/test_nirs.py`, plus plotting/Streamlit coverage) and verify `ruff`, `pytest`, `mkdocs build --strict`, and clean package build.
 - [x] **13.6** Update JOSS manuscript (`paper/paper.md`, `paper/paper.bib`) for `v0.3.0`, generate reproducible 2x2 summary figure (`paper/make_figure.py` -> `paper/figure1.png`), add automated JOSS PDF workflow (`.github/workflows/joss-paper.yml`), add `notebooks/v03_resistance_cth_nirs.ipynb`, and exclude local `launch/` assets in `.gitignore`.
+- [x] **13.7** (`v0.3.1` patch) Scale optically active oxy/deoxy Hb heme in `rbc_oxy.nirs` (`forward.py`, `occlusion.py`) by `state.functional_hb_g_dl` when dyshemoglobins (`f_methb`, `f_cohb`) are present (preserving identical outputs at zero dyshemoglobin), add dyshemoglobin optical scaling tests in `tests/test_nirs.py`, sync dynamic `CITATION_BIBTEX` version in `streamlit_app.py`, and bump metadata to `v0.3.1`.
 
 ---
 

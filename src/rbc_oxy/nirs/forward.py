@@ -138,11 +138,15 @@ class NIRSForwardResult:
     tsi_pct : float
         Tissue Saturation Index ``100 * o2_heme_um / total_heme_um`` in ``%``.
     o2hb_um : float
-        Oxygenated hemoglobin heme concentration in ``µM``.
+        Oxygenated hemoglobin heme concentration in ``µM`` (scaled by optically
+        active functional Hb when ``state`` carries dyshemoglobins).
     hhb_um : float
-        Deoxygenated hemoglobin heme concentration in ``µM``.
+        Deoxygenated hemoglobin heme concentration in ``µM`` (scaled by
+        optically active functional Hb when ``state`` carries dyshemoglobins).
     thb_um : float
-        Total hemoglobin heme concentration in ``µM``.
+        Optically active (functional oxy + deoxy) hemoglobin heme concentration
+        in ``µM`` (excludes non-O2-binding MetHb/COHb when ``state`` carries
+        dyshemoglobins; identical to total Hb when ``f_methb = f_cohb = 0``).
     o2mb_um : float
         Oxygenated myoglobin heme concentration in ``µM``.
     hmb_um : float
@@ -199,7 +203,14 @@ def _tissue_hb_heme_um(
     hb_g_dl: float,
     cfg: NIRSOpticalConfig,
 ) -> float:
-    """Convert systemic ``hb_g_dl`` (g/dL) to tissue Hb heme in ``µM``."""
+    """Convert systemic ``hb_g_dl`` (g/dL) to tissue Hb heme in ``µM``.
+
+    Callers supplying a :class:`~rbc_oxy.constants.PhysiologicalState` pass
+    ``state.functional_hb_g_dl`` so that only optically active, O2-capable
+    hemoglobin (excluding non-O2-binding MetHb and COHb) enters the
+    two-chromophore oxy/deoxy Hb heme pool (identical to ``state.hb_g_dl``
+    when ``f_methb = f_cohb = 0``).
+    """
     blood_heme_um = ((10.0 * hb_g_dl) / cfg.hb_monomer_mw_g_mol) * 1.0e6
     return float(
         cfg.blood_volume_fraction * cfg.microvascular_hct_ratio * blood_heme_um
@@ -228,10 +239,17 @@ def predict_nirs_from_saturations(
     po2_tissue : float
         Intracellular skeletal-muscle tissue PO2 in ``mmHg`` (must be >= 0).
     hb_g_dl : float, optional
-        Systemic blood hemoglobin concentration in ``g/dL`` (defaults to
-        ``state.hb_g_dl`` or ``15.0 g/dL``).
+        Optically active systemic hemoglobin concentration in ``g/dL``. When
+        ``None`` and ``state`` is provided, defaults to
+        ``state.functional_hb_g_dl`` (``state.hb_g_dl * (1 - f_cohb - f_methb)``),
+        excluding non-O2-binding dyshemoglobins (MetHb, COHb) from the
+        reversible oxy/deoxy Hb heme pool (identical to total ``state.hb_g_dl``
+        when ``f_methb = f_cohb = 0``). Passing ``hb_g_dl`` explicitly uses its
+        value directly without additional dyshemoglobin scaling. Defaults to
+        ``15.0 g/dL`` when both ``hb_g_dl`` and ``state`` are ``None``.
     state : PhysiologicalState, optional
-        Optional physiological state providing default ``hb_g_dl``.
+        Optional physiological state providing default optically active
+        functional Hb (``state.functional_hb_g_dl``).
     config : NIRSOpticalConfig, optional
         Optical compartment configuration (defaults to ``NIRSOpticalConfig()``).
 
@@ -248,7 +266,7 @@ def predict_nirs_from_saturations(
         raise ValueError("config must be a NIRSOpticalConfig instance or None.")
 
     hb_val = (
-        (state.hb_g_dl if state is not None else STANDARD_HB_G_DL)
+        (state.functional_hb_g_dl if state is not None else STANDARD_HB_G_DL)
         if hb_g_dl is None
         else hb_g_dl
     )
@@ -322,9 +340,14 @@ def predict_nirs_from_capillary(
         Intracellular skeletal-muscle tissue PO2 in ``mmHg`` (defaults to the
         outlet/mixed-venous PO2 of ``result`` when omitted).
     state : PhysiologicalState, optional
-        Optional physiological state providing default ``hb_g_dl``.
+        Optional physiological state providing default optically active
+        functional Hb (``state.functional_hb_g_dl``; excludes non-O2-binding
+        MetHb/COHb and equals total ``state.hb_g_dl`` when
+        ``f_methb = f_cohb = 0``).
     hb_g_dl : float, optional
-        Systemic hemoglobin concentration in ``g/dL``.
+        Explicit optically active systemic hemoglobin concentration in ``g/dL``
+        (overrides ``state.functional_hb_g_dl`` without additional
+        dyshemoglobin scaling).
     config : NIRSOpticalConfig, optional
         Optical compartment configuration.
 

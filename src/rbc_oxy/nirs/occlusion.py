@@ -58,9 +58,11 @@ class ArterialOcclusionNIRSResult:
     so2_mb : numpy.ndarray
         Skeletal-muscle myoglobin O2 saturation trajectory (fraction ``[0, 1]``).
     o2hb_um : numpy.ndarray
-        Oxygenated hemoglobin heme concentration in ``µM``.
+        Oxygenated hemoglobin heme concentration in ``µM`` (scaled by optically
+        active functional Hb ``state.functional_hb_g_dl``).
     hhb_um : numpy.ndarray
-        Deoxygenated hemoglobin heme concentration in ``µM``.
+        Deoxygenated hemoglobin heme concentration in ``µM`` (scaled by
+        optically active functional Hb ``state.functional_hb_g_dl``).
     o2mb_um : numpy.ndarray
         Oxygenated myoglobin heme concentration in ``µM``.
     hmb_um : numpy.ndarray
@@ -84,7 +86,9 @@ class ArterialOcclusionNIRSResult:
         Cumulative O2 consumed per unit muscle volume from ``t = 0`` in
         ``mL O2 / mL muscle``.
     total_heme_um : float
-        Total tissue Hb + Mb heme concentration in ``µM``.
+        Total optically active tissue Hb + Mb heme concentration in ``µM``
+        (functional oxy/deoxy Hb + Mb; equals total Hb + Mb when
+        ``f_methb = f_cohb = 0``).
     hb_signal_fraction : float
         Hemoglobin fraction of total heme signal (dimensionless ``[0, 1]``).
     mb_signal_fraction : float
@@ -176,7 +180,13 @@ def simulate_arterial_occlusion_nirs(
     tissue_o2_solubility : float, default=3.89e-5
         Muscle dissolved O2 solubility in ``mL O2 / (mL tissue * mmHg)`` (> 0).
     state : PhysiologicalState, optional
-        Blood/erythrocyte state (defaults to ``STANDARD_STATE`` values).
+        Blood/erythrocyte state (defaults to ``STANDARD_STATE`` values). Both
+        the capillary O2 capacitance/store ODE and the optically active
+        oxy/deoxy Hb heme scaling (``o2hb_um``, ``hhb_um``, ``total_heme_um``,
+        ``tsi_pct``) use ``state.functional_hb_g_dl``
+        (``state.hb_g_dl * (1 - f_cohb - f_methb)``), excluding non-O2-binding
+        dyshemoglobins (MetHb, COHb) while matching total ``state.hb_g_dl``
+        identically when ``f_methb = f_cohb = 0``.
     resistance : OffloadingResistanceParams, optional
         Optional intracapillary RBC offloading resistance parameters scaling
         ``diffusing_conductance`` to ``D_eff``.
@@ -229,7 +239,6 @@ def simulate_arterial_occlusion_nirs(
     if not isinstance(cfg, NIRSOpticalConfig):
         raise ValueError("config must be a NIRSOpticalConfig instance or None.")
 
-    hb_total = state.hb_g_dl if state is not None else STANDARD_HB_G_DL
     hb_func = state.functional_hb_g_dl if state is not None else STANDARD_HB_G_DL
     hct = state.hct if state is not None else STANDARD_HCT
 
@@ -244,7 +253,6 @@ def simulate_arterial_occlusion_nirs(
 
     f_b = cfg.blood_volume_fraction
     f_t = 1.0 - f_b
-    hb_micro_total = hb_total * cfg.microvascular_hct_ratio
     hb_micro_func = hb_func * cfg.microvascular_hct_ratio
     mb_ml_o2_ml = cfg.resolved_mb_conc_um * O2_MOLAR_VOLUME_ML_PER_MMOL * 1.0e-6
     p50_mb = cfg.p50_mb_mmhg
@@ -296,7 +304,8 @@ def simulate_arterial_occlusion_nirs(
         so2_myoglobin(po2_tis, p50_mb=p50_mb), dtype=np.float64
     )
 
-    thb_um = _tissue_hb_heme_um(hb_total, cfg)
+    # Optically active oxy/deoxy Hb heme scales with functional Hb (excludes MetHb/COHb)
+    thb_um = _tissue_hb_heme_um(hb_func, cfg)
     tmb_um = _tissue_mb_heme_um(cfg)
 
     o2hb_um = np.asarray(thb_um * so2_hb, dtype=np.float64)
@@ -324,7 +333,7 @@ def simulate_arterial_occlusion_nirs(
         blood_oxygen_content(
             po2_cap,
             so2_hb,
-            hb_g_dl=hb_micro_func if hb_micro_total > 0.0 else 0.0,
+            hb_g_dl=hb_micro_func,
             hufner=huf,
             solubility=alpha_b,
         ),

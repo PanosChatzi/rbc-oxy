@@ -180,6 +180,7 @@ def test_literature_presets_and_citation_helpers() -> None:
 
     assert "10.1111/apha.14081" in streamlit_app.CITATION_BIBTEX
     assert "rbc-oxy" in streamlit_app.CITATION_BIBTEX
+    assert f"version = {{{rbc.__version__}}}" in streamlit_app.CITATION_BIBTEX
 
     # Every literature preset fits inside the expanded Streamlit slider ranges
     for key, info in rbc.LITERATURE_PRESETS.items():

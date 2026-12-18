@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rbc-oxy"
-version = "0.3.0"
+version = "0.3.1"
 description = "Mathematical models and simulations of erythrocyte oxygen and CO2 metabolism: ODC models (Hill, Dash, Severinghaus, Kelman, Adair), dyshemoglobins/HbF, CO2/Haldane transport, coupled Bohr-Haldane capillary offloading, membrane resistance, Gamma CTH, Hb+Mb NIRS forward models, and Wagner VO2max."
 readme = "README.md"
 license = "MIT"

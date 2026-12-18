@@ -132,7 +132,7 @@ CITATION_BIBTEX: str = (
     "  author  = {Chatzinikolaou, Panagiotis N.},\n"
     "  title   = {{rbc-oxy}: Mathematical modeling of erythrocyte oxygen "
     "and CO2 metabolism in Python},\n"
-    "  version = {0.3.0},\n"
+    f"  version = {{{rbc.__version__}}},\n"
     "  year    = {2026},\n"
     "  doi     = {10.5281/zenodo.24942458},\n"
     "  url     = {https://github.com/PanosChatzi/rbc-oxy},\n"

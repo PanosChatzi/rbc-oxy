@@ -209,7 +209,7 @@ from rbc_oxy.transport import (
     water_vapor_pressure,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "__version__",
